@@ -1,31 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { analyticsService, financialService, eggService, birdSalesService } from '../services/api';
+import { analyticsService, financialService, eggService, birdSalesService, huskService } from '../services/api';
+import { useBatch } from '../context/BatchContext';
 
 function Dashboard() {
+  const { selectedBatchId, getSelectedBatch } = useBatch();
   const [analytics, setAnalytics] = useState(null);
   const [financial, setFinancial] = useState(null);
   const [recentEggs, setRecentEggs] = useState([]);
+  const [huskTotals, setHuskTotals] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     loadDashboardData();
-  }, []);
+  }, [selectedBatchId]);
 
   const loadDashboardData = async () => {
     try {
       setLoading(true);
       setError(null);
       
-      const [analyticsData, financialData, eggsData] = await Promise.all([
+      const [analyticsData, financialData, eggsData, huskTotalsData] = await Promise.all([
         analyticsService.getAll(),
         financialService.getProfitLoss(),
-        eggService.getAll({})
+        eggService.getAll({}),
+        huskService.getTotals({})
       ]);
       
       setAnalytics(analyticsData);
       setFinancial(financialData);
       setRecentEggs(eggsData.slice(0, 7));
+      setHuskTotals(huskTotalsData);
     } catch (err) {
       setError('Failed to load dashboard data. Make sure the backend is running.');
       console.error('Dashboard error:', err);
@@ -52,13 +57,28 @@ function Dashboard() {
     );
   }
 
+  const selectedBatch = getSelectedBatch();
   const stats = analytics?.bird_statistics || {};
   const metrics = analytics?.computed_metrics || {};
   const efficiency = analytics?.efficiency_metrics || {};
   const eggs = analytics?.egg_statistics || {};
+  const revenue = analytics?.revenue_statistics || {};
+  const profit = analytics?.profit_analysis || {};
 
   return (
     <div>
+      {selectedBatch && (
+        <div className="batch-indicator">
+          <span className="batch-indicator-label">Currently viewing:</span>
+          <span className="batch-indicator-badge">{selectedBatch.name}</span>
+        </div>
+      )}
+      {!selectedBatch && (
+        <div className="batch-indicator batch-indicator-warning">
+          <span className="batch-indicator-label">Viewing:</span>
+          <span className="batch-indicator-badge">All Batches</span>
+        </div>
+      )}
       <div className="page-header">
         <h1>Dashboard</h1>
         <p>Overview of your poultry farm operations</p>
@@ -79,7 +99,7 @@ function Dashboard() {
           <h3>Eggs Collected</h3>
           <div className="stat-value">{eggs.total_collected || 0}</div>
           <div className="stat-detail">
-            Sold: {eggs.total_sold || 0} | Unsold: {eggs.unsold || 0}
+            Sold: {eggs.total_sold || 0} | Broken: {eggs.total_broken || 0} | {eggs.total_trays || 0} trays {eggs.extra_eggs || 0} eggs
           </div>
         </div>
 
@@ -117,7 +137,16 @@ function Dashboard() {
           <h3>Expenses</h3>
           <div className="stat-value">${financial?.total_expenses || 0}</div>
           <div className="stat-detail">
-            Feed: ${financial?.breakdown?.expenses?.feed || 0} | Vaccines: ${financial?.breakdown?.expenses?.vaccinations || 0}
+            Feed: ${financial?.breakdown?.expenses?.feed || 0} | Treatments: ${financial?.breakdown?.expenses?.treatments || 0} | Husks: ${financial?.breakdown?.expenses?.husks || 0}
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon">🌬️</div>
+          <h3>Husks Input</h3>
+          <div className="stat-value">{huskTotals?.total_quantity || 0} kg</div>
+          <div className="stat-detail">
+            Cost: ${huskTotals?.total_cost || 0}
           </div>
         </div>
 

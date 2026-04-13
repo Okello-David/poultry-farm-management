@@ -1,12 +1,53 @@
-import React, { useState } from 'react';
-import { birdService, feedService, vaccinationService, eggService, birdSalesService } from '../services/api';
+import React, { useState, useEffect } from 'react';
+import { birdService, feedService, vaccinationService, eggService, birdSalesService, huskService, expenseService, batchService } from '../services/api';
+import { useBatch } from '../context/BatchContext';
+import { useAuth } from '../context/AuthContext';
 
 function InputForms() {
+  const { selectedBatchId, getSelectedBatch } = useBatch();
+  const { token } = useAuth();
   const [activeForm, setActiveForm] = useState('birds');
   const [message, setMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [batches, setBatches] = useState([]);
+  const [selectedBatch, setSelectedBatch] = useState('');
+
+  const checkBatchSelected = (formName) => {
+    if (!selectedBatchId) {
+      showMessage('Please select a batch first from the top dropdown', 'error');
+      return false;
+    }
+    return true;
+  };
+
+  const loadBatches = async () => {
+    try {
+      const data = await batchService.getAll();
+      setBatches(data);
+    } catch (error) {
+      console.error('Error loading batches:', error);
+    }
+  };
+
+  useEffect(() => {
+    loadBatches();
+  }, [token]);
+
+  useEffect(() => {
+    if (selectedBatchId) {
+      setBirdForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setFeedForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setTreatmentForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setEggForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setSalesForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setHuskForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setExpenseForm(prev => ({ ...prev, batch_id: selectedBatchId }));
+      setSelectedBatch(selectedBatchId);
+    }
+  }, [selectedBatchId]);
 
   const [birdForm, setBirdForm] = useState({
+    batch_id: '',
     record_date: new Date().toISOString().split('T')[0],
     total_birds: '',
     birds_added: '',
@@ -16,6 +57,7 @@ function InputForms() {
   });
 
   const [feedForm, setFeedForm] = useState({
+    batch_id: '',
     feed_type: 'Layer Feed',
     quantity_kg: '',
     cost: '',
@@ -24,23 +66,28 @@ function InputForms() {
     notes: ''
   });
 
-  const [vaxForm, setVaxForm] = useState({
-    vaccine_name: '',
+  const [treatmentForm, setTreatmentForm] = useState({
+    batch_id: '',
+    name: '',
     cost: '',
-    vaccination_date: new Date().toISOString().split('T')[0],
-    administered_by: '',
+    treatment_date: new Date().toISOString().split('T')[0],
     notes: ''
   });
 
   const [eggForm, setEggForm] = useState({
-    collected: '',
-    sold: '',
+    batch_id: '',
+    eggs_collected: '',
+    eggs_sold: '',
+    broken_eggs: '',
+    trays_count: '',
+    extra_eggs: '',
     price_per_egg: '',
     production_date: new Date().toISOString().split('T')[0],
     notes: ''
   });
 
   const [salesForm, setSalesForm] = useState({
+    batch_id: '',
     number_sold: '',
     price_per_bird: '',
     sale_date: new Date().toISOString().split('T')[0],
@@ -48,16 +95,65 @@ function InputForms() {
     notes: ''
   });
 
+  const [huskForm, setHuskForm] = useState({
+    batch_id: '',
+    quantity: '',
+    cost: '',
+    husks_date: new Date().toISOString().split('T')[0],
+    notes: ''
+  });
+
+  const [expenseForm, setExpenseForm] = useState({
+    batch_id: '',
+    expense_type: 'electricity',
+    description: '',
+    amount: '',
+    expense_date: new Date().toISOString().split('T')[0]
+  });
+
+  const [batchForm, setBatchForm] = useState({
+    name: '',
+    description: ''
+  });
+
   const showMessage = (text, type = 'success') => {
     setMessage({ text, type });
     setTimeout(() => setMessage(null), 4000);
   };
 
+  const EGGS_PER_TRAY = 30;
+
+  const handleTrayChange = (traysValue, extraEggsValue) => {
+    const trays = parseInt(traysValue) || 0;
+    const extraEggs = Math.min(parseInt(extraEggsValue) || 0, 29);
+    const totalEggs = (trays * EGGS_PER_TRAY) + extraEggs;
+    setEggForm({ 
+      ...eggForm, 
+      trays_count: trays, 
+      extra_eggs: extraEggs,
+      eggs_collected: totalEggs || '' 
+    });
+  };
+
+  const handleEggsChange = (value) => {
+    const eggs = parseInt(value) || 0;
+    const trays = Math.floor(eggs / EGGS_PER_TRAY);
+    const extraEggs = eggs % EGGS_PER_TRAY;
+    setEggForm({ 
+      ...eggForm, 
+      eggs_collected: value, 
+      trays_count: trays,
+      extra_eggs: extraEggs
+    });
+  };
+
   const handleBirdSubmit = async (e) => {
     e.preventDefault();
+    if (!checkBatchSelected('birds')) return;
     setIsSubmitting(true);
     try {
       await birdService.create({
+        batch_id: selectedBatchId,
         record_date: birdForm.record_date,
         total_birds: parseInt(birdForm.total_birds) || 0,
         birds_added: parseInt(birdForm.birds_added) || 0,
@@ -67,6 +163,7 @@ function InputForms() {
       });
       showMessage('Bird record added successfully!');
       setBirdForm({ 
+        batch_id: '',
         record_date: new Date().toISOString().split('T')[0], 
         total_birds: '', 
         birds_added: '', 
@@ -83,9 +180,11 @@ function InputForms() {
 
   const handleFeedSubmit = async (e) => {
     e.preventDefault();
+    if (!checkBatchSelected('feed')) return;
     setIsSubmitting(true);
     try {
       await feedService.create({
+        batch_id: selectedBatchId,
         feed_type: feedForm.feed_type,
         quantity_kg: parseFloat(feedForm.quantity_kg),
         cost: parseFloat(feedForm.cost),
@@ -95,6 +194,7 @@ function InputForms() {
       });
       showMessage('Feed record added successfully!');
       setFeedForm({ 
+        batch_id: '',
         feed_type: 'Layer Feed', 
         quantity_kg: '', 
         cost: '', 
@@ -109,23 +209,24 @@ function InputForms() {
     }
   };
 
-  const handleVaxSubmit = async (e) => {
+  const handleTreatmentSubmit = async (e) => {
     e.preventDefault();
+    if (!checkBatchSelected('treatment')) return;
     setIsSubmitting(true);
     try {
       await vaccinationService.create({
-        vaccine_name: vaxForm.vaccine_name,
-        cost: parseFloat(vaxForm.cost) || 0,
-        vaccination_date: vaxForm.vaccination_date,
-        administered_by: vaxForm.administered_by || null,
-        notes: vaxForm.notes || null
+        batch_id: selectedBatchId,
+        name: treatmentForm.name,
+        cost: parseFloat(treatmentForm.cost) || 0,
+        treatment_date: treatmentForm.treatment_date,
+        notes: treatmentForm.notes || null
       });
-      showMessage('Vaccination record added successfully!');
-      setVaxForm({ 
-        vaccine_name: '', 
+      showMessage('Treatment record added successfully!');
+      setTreatmentForm({ 
+        batch_id: '',
+        name: '', 
         cost: '', 
-        vaccination_date: new Date().toISOString().split('T')[0], 
-        administered_by: '', 
+        treatment_date: new Date().toISOString().split('T')[0], 
         notes: '' 
       });
     } catch (error) {
@@ -137,19 +238,29 @@ function InputForms() {
 
   const handleEggSubmit = async (e) => {
     e.preventDefault();
+    if (!checkBatchSelected('egg')) return;
     setIsSubmitting(true);
     try {
+      const trays = parseInt(eggForm.trays_count) || 0;
+      const extra = parseInt(eggForm.extra_eggs) || 0;
       await eggService.create({
-        collected: parseInt(eggForm.collected) || 0,
-        sold: parseInt(eggForm.sold) || 0,
+        batch_id: selectedBatchId,
+        eggs_collected: parseInt(eggForm.eggs_collected) || 0,
+        eggs_sold: parseInt(eggForm.eggs_sold) || 0,
+        broken_eggs: parseInt(eggForm.broken_eggs) || 0,
+        trays_count: trays,
         price_per_egg: parseFloat(eggForm.price_per_egg) || 0,
         production_date: eggForm.production_date,
         notes: eggForm.notes || null
       });
       showMessage('Egg production record added successfully!');
       setEggForm({ 
-        collected: '', 
-        sold: '', 
+        batch_id: '',
+        eggs_collected: '', 
+        eggs_sold: '', 
+        broken_eggs: '', 
+        trays_count: '', 
+        extra_eggs: '',
         price_per_egg: '', 
         production_date: new Date().toISOString().split('T')[0], 
         notes: '' 
@@ -163,9 +274,11 @@ function InputForms() {
 
   const handleSalesSubmit = async (e) => {
     e.preventDefault();
+    if (!checkBatchSelected('sales')) return;
     setIsSubmitting(true);
     try {
       await birdSalesService.create({
+        batch_id: selectedBatchId,
         number_sold: parseInt(salesForm.number_sold),
         price_per_bird: parseFloat(salesForm.price_per_bird),
         sale_date: salesForm.sale_date,
@@ -174,6 +287,7 @@ function InputForms() {
       });
       showMessage('Bird sale record added successfully!');
       setSalesForm({ 
+        batch_id: '',
         number_sold: '', 
         price_per_bird: '', 
         sale_date: new Date().toISOString().split('T')[0], 
@@ -187,16 +301,111 @@ function InputForms() {
     }
   };
 
+  const handleHuskSubmit = async (e) => {
+    e.preventDefault();
+    if (!checkBatchSelected('husk')) return;
+    setIsSubmitting(true);
+    try {
+      await huskService.create({
+        batch_id: selectedBatchId,
+        quantity: parseFloat(huskForm.quantity),
+        cost: parseFloat(huskForm.cost),
+        husks_date: huskForm.husks_date,
+        notes: huskForm.notes || null
+      });
+      showMessage('Husk record added successfully!');
+      setHuskForm({ 
+        batch_id: '',
+        quantity: '', 
+        cost: '', 
+        husks_date: new Date().toISOString().split('T')[0], 
+        notes: '' 
+      });
+    } catch (error) {
+      showMessage('Error: ' + error.message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleExpenseSubmit = async (e) => {
+    e.preventDefault();
+    if (!checkBatchSelected('expense')) return;
+    setIsSubmitting(true);
+    try {
+      await expenseService.create({
+        batch_id: selectedBatchId,
+        expense_type: expenseForm.expense_type,
+        description: expenseForm.description || null,
+        amount: parseFloat(expenseForm.amount),
+        expense_date: expenseForm.expense_date
+      });
+      showMessage('Expense record added successfully!');
+      setExpenseForm({ 
+        batch_id: '',
+        expense_type: 'electricity', 
+        description: '', 
+        amount: '', 
+        expense_date: new Date().toISOString().split('T')[0] 
+      });
+    } catch (error) {
+      showMessage('Error: ' + error.message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleBatchSubmit = async (e) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      await batchService.create({
+        name: batchForm.name,
+        description: batchForm.description || null
+      });
+      showMessage('Batch created successfully!');
+      setBatchForm({ name: '', description: '' });
+      loadBatches();
+    } catch (error) {
+      showMessage('Error: ' + error.message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (activeForm === 'batch') {
+      loadBatches();
+    }
+  }, [activeForm]);
+
   const forms = [
-    { id: 'birds', label: 'Bird Records', icon: '🐔' },
-    { id: 'feed', label: 'Feed Usage', icon: '🌾' },
-    { id: 'vaccination', label: 'Vaccinations', icon: '💉' },
-    { id: 'eggs', label: 'Egg Production', icon: '🥚' },
-    { id: 'sales', label: 'Bird Sales', icon: '💰' }
+    { id: 'birds', label: 'Birds', icon: '🐔' },
+    { id: 'feed', label: 'Feed', icon: '🌾' },
+    { id: 'treatment', label: 'Treatment', icon: '💉' },
+    { id: 'husks', label: 'Husks', icon: '🌬️' },
+    { id: 'expense', label: 'Other Expense', icon: '📋' },
+    { id: 'eggs', label: 'Eggs', icon: '🥚' },
+    { id: 'sales', label: 'Sales', icon: '💰' },
+    { id: 'batch', label: 'Batches', icon: '📦' }
   ];
+
+  const selectedBatchInfo = getSelectedBatch();
 
   return (
     <div>
+      {selectedBatchInfo && (
+        <div className="batch-indicator">
+          <span className="batch-indicator-label">Recording to:</span>
+          <span className="batch-indicator-badge">{selectedBatchInfo.name}</span>
+        </div>
+      )}
+      {!selectedBatchInfo && (
+        <div className="batch-indicator batch-indicator-warning">
+          <span className="batch-indicator-label">No batch selected</span>
+          <span className="batch-indicator-badge">Select a batch above</span>
+        </div>
+      )}
       <div className="page-header">
         <h1>Input Forms</h1>
         <p>Enter your poultry farm data</p>
@@ -357,17 +566,17 @@ function InputForms() {
           </form>
         )}
 
-        {activeForm === 'vaccination' && (
-          <form onSubmit={handleVaxSubmit}>
-            <h3>💉 Record Vaccination</h3>
+        {activeForm === 'treatment' && (
+          <form onSubmit={handleTreatmentSubmit}>
+            <h3>💉 Record Treatment</h3>
             <div className="form-grid">
               <div className="form-group">
-                <label>Vaccine Name *</label>
+                <label>Treatment Name *</label>
                 <input 
                   type="text" 
-                  value={vaxForm.vaccine_name} 
-                  onChange={e => setVaxForm({...vaxForm, vaccine_name: e.target.value})} 
-                  placeholder="e.g., Newcastle Disease Vaccine"
+                  value={treatmentForm.name} 
+                  onChange={e => setTreatmentForm({...treatmentForm, name: e.target.value})} 
+                  placeholder="e.g., Antibiotics, Dewormer"
                   required 
                 />
               </div>
@@ -376,38 +585,135 @@ function InputForms() {
                 <input 
                   type="number" 
                   step="0.01" 
-                  value={vaxForm.cost} 
-                  onChange={e => setVaxForm({...vaxForm, cost: e.target.value})} 
+                  value={treatmentForm.cost} 
+                  onChange={e => setTreatmentForm({...treatmentForm, cost: e.target.value})} 
                 />
               </div>
               <div className="form-group">
                 <label>Date *</label>
                 <input 
                   type="date" 
-                  value={vaxForm.vaccination_date} 
-                  onChange={e => setVaxForm({...vaxForm, vaccination_date: e.target.value})} 
+                  value={treatmentForm.treatment_date} 
+                  onChange={e => setTreatmentForm({...treatmentForm, treatment_date: e.target.value})} 
                   required 
-                />
-              </div>
-              <div className="form-group">
-                <label>Administered By</label>
-                <input 
-                  type="text" 
-                  value={vaxForm.administered_by} 
-                  onChange={e => setVaxForm({...vaxForm, administered_by: e.target.value})}
-                  placeholder="Veterinarian name"
                 />
               </div>
             </div>
             <div className="form-group">
               <label>Notes</label>
               <textarea 
-                value={vaxForm.notes} 
-                onChange={e => setVaxForm({...vaxForm, notes: e.target.value})}
+                value={treatmentForm.notes} 
+                onChange={e => setTreatmentForm({...treatmentForm, notes: e.target.value})}
               />
             </div>
             <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : 'Save Vaccination'}
+              {isSubmitting ? 'Saving...' : 'Save Treatment'}
+            </button>
+          </form>
+        )}
+
+        {activeForm === 'husks' && (
+          <form onSubmit={handleHuskSubmit}>
+            <h3>🌬️ Record Husks Input</h3>
+            <div className="form-grid">
+              <div className="form-group">
+                <label>Quantity (kg) *</label>
+                <input 
+                  type="number" 
+                  step="0.1" 
+                  value={huskForm.quantity} 
+                  onChange={e => setHuskForm({...huskForm, quantity: e.target.value})} 
+                  placeholder="Husk quantity in kg"
+                  min="0"
+                  required 
+                />
+              </div>
+              <div className="form-group">
+                <label>Cost ($) *</label>
+                <input 
+                  type="number" 
+                  step="0.01" 
+                  value={huskForm.cost} 
+                  onChange={e => setHuskForm({...huskForm, cost: e.target.value})} 
+                  placeholder="Cost in dollars"
+                  min="0"
+                  required 
+                />
+              </div>
+              <div className="form-group">
+                <label>Date *</label>
+                <input 
+                  type="date" 
+                  value={huskForm.husks_date} 
+                  onChange={e => setHuskForm({...huskForm, husks_date: e.target.value})} 
+                  required 
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label>Notes</label>
+              <textarea 
+                value={huskForm.notes} 
+                onChange={e => setHuskForm({...huskForm, notes: e.target.value})}
+                placeholder="Any additional notes..."
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : 'Save Husk Record'}
+            </button>
+          </form>
+        )}
+
+        {activeForm === 'expense' && (
+          <form onSubmit={handleExpenseSubmit}>
+            <h3>📋 Record Other Expense</h3>
+            <div className="form-grid">
+              <div className="form-group">
+                <label>Expense Type *</label>
+                <select 
+                  value={expenseForm.expense_type} 
+                  onChange={e => setExpenseForm({...expenseForm, expense_type: e.target.value})}
+                >
+                  <option value="electricity">Electricity</option>
+                  <option value="salary">Salary</option>
+                  <option value="loss">Loss</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="transport">Transport</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Amount ($) *</label>
+                <input 
+                  type="number" 
+                  step="0.01" 
+                  value={expenseForm.amount} 
+                  onChange={e => setExpenseForm({...expenseForm, amount: e.target.value})} 
+                  placeholder="Expense amount"
+                  min="0"
+                  required 
+                />
+              </div>
+              <div className="form-group">
+                <label>Date *</label>
+                <input 
+                  type="date" 
+                  value={expenseForm.expense_date} 
+                  onChange={e => setExpenseForm({...expenseForm, expense_date: e.target.value})} 
+                  required 
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label>Description</label>
+              <textarea 
+                value={expenseForm.description} 
+                onChange={e => setExpenseForm({...expenseForm, description: e.target.value})}
+                placeholder="Description of the expense..."
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : 'Save Expense'}
             </button>
           </form>
         )}
@@ -417,11 +723,11 @@ function InputForms() {
             <h3>🥚 Record Egg Production</h3>
             <div className="form-grid">
               <div className="form-group">
-                <label>Eggs Collected *</label>
+                <label>Eggs Collected * (or Trays →)</label>
                 <input 
                   type="number" 
-                  value={eggForm.collected} 
-                  onChange={e => setEggForm({...eggForm, collected: e.target.value})} 
+                  value={eggForm.eggs_collected} 
+                  onChange={e => handleEggsChange(e.target.value)} 
                   placeholder="Total eggs collected"
                   min="0"
                   required
@@ -431,11 +737,44 @@ function InputForms() {
                 <label>Eggs Sold</label>
                 <input 
                   type="number" 
-                  value={eggForm.sold} 
-                  onChange={e => setEggForm({...eggForm, sold: e.target.value})} 
+                  value={eggForm.eggs_sold} 
+                  onChange={e => setEggForm({...eggForm, eggs_sold: e.target.value})} 
                   placeholder="Eggs sold"
                   min="0"
                 />
+              </div>
+              <div className="form-group">
+                <label>Broken Eggs</label>
+                <input 
+                  type="number" 
+                  value={eggForm.broken_eggs} 
+                  onChange={e => setEggForm({...eggForm, broken_eggs: e.target.value})} 
+                  placeholder="Broken/damaged eggs"
+                  min="0"
+                />
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Full Trays</label>
+                  <input 
+                    type="number" 
+                    value={eggForm.trays_count} 
+                    onChange={e => handleTrayChange(e.target.value, eggForm.extra_eggs)} 
+                    placeholder="Trays (30 eggs each)"
+                    min="0"
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Extra Eggs</label>
+                  <input 
+                    type="number" 
+                    value={eggForm.extra_eggs} 
+                    onChange={e => handleTrayChange(eggForm.trays_count, e.target.value)} 
+                    placeholder="0-29 eggs"
+                    min="0"
+                    max="29"
+                  />
+                </div>
               </div>
               <div className="form-group">
                 <label>Price per Egg ($)</label>
@@ -522,6 +861,62 @@ function InputForms() {
             <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
               {isSubmitting ? 'Saving...' : 'Save Bird Sale'}
             </button>
+          </form>
+        )}
+
+        {activeForm === 'batch' && (
+          <form onSubmit={handleBatchSubmit}>
+            <h3>📦 Create Batch</h3>
+            <div className="form-grid">
+              <div className="form-group">
+                <label>Batch Name *</label>
+                <input 
+                  type="text" 
+                  value={batchForm.name} 
+                  onChange={e => setBatchForm({...batchForm, name: e.target.value})}
+                  placeholder="e.g., Batch 1, Batch 2"
+                  required 
+                />
+              </div>
+              <div className="form-group">
+                <label>Description (Optional)</label>
+                <input 
+                  type="text" 
+                  value={batchForm.description} 
+                  onChange={e => setBatchForm({...batchForm, description: e.target.value})}
+                  placeholder="Batch description"
+                />
+              </div>
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+              {isSubmitting ? 'Creating...' : 'Create Batch'}
+            </button>
+
+            <div className="batch-list">
+              <h4>Existing Batches</h4>
+              {batches.length === 0 ? (
+                <p className="no-data">No batches yet</p>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Description</th>
+                      <th>Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {batches.map(batch => (
+                      <tr key={batch.id}>
+                        <td>{batch.name}</td>
+                        <td>{batch.description || '-'}</td>
+                        <td>{new Date(batch.created_at).toLocaleDateString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </form>
         )}
       </div>

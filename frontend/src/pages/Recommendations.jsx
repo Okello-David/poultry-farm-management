@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { recommendationsService } from '../services/api';
+import { useBatch } from '../context/BatchContext';
 
 function Recommendations() {
+  const { selectedBatchId, getSelectedBatch } = useBatch();
   const [recommendations, setRecommendations] = useState(null);
   const [textReport, setTextReport] = useState('');
   const [loading, setLoading] = useState(true);
@@ -10,7 +12,7 @@ function Recommendations() {
 
   useEffect(() => {
     loadRecommendations();
-  }, []);
+  }, [selectedBatchId]);
 
   const loadRecommendations = async () => {
     try {
@@ -60,11 +62,12 @@ function Recommendations() {
 
   const stats = recommendations?.current_stats || {};
   const recs = recommendations?.recommendations || [];
+  const selectedBatch = getSelectedBatch();
 
   return (
     <div>
       <div className="page-header">
-        <h1>Recommendations</h1>
+        <h1>Recommendations {selectedBatch ? `- ${selectedBatch.name}` : ''}</h1>
         <p>AI-powered insights for your poultry farm</p>
       </div>
 

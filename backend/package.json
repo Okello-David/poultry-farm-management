@@ -5,12 +5,18 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "backup": "node scripts/backup.js",
+    "backup:install": "bash scripts/setup-backup.sh install",
+    "backup:status": "bash scripts/setup-backup.sh status"
   },
   "dependencies": {
-    "sql.js": "^1.14.1",
+    "@aws-sdk/client-s3": "^3.1024.0",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
-    "express": "^4.22.1"
+    "express": "^4.22.1",
+    "jsonwebtoken": "^9.0.3",
+    "sql.js": "^1.14.1"
   },
   "devDependencies": {
     "nodemon": "^3.0.3"

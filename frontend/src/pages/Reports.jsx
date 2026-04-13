@@ -1,35 +1,43 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { analyticsService, financialService, eggService, birdService, feedService, birdSalesService, vaccinationService } from '../services/api';
+import { analyticsService, financialService, eggService, birdService, feedService, birdSalesService, vaccinationService, huskService, expenseService } from '../services/api';
+import { useBatch } from '../context/BatchContext';
 
 function Reports() {
+  const { selectedBatchId, getSelectedBatch } = useBatch();
   const [activeTab, setActiveTab] = useState('overview');
   const [analytics, setAnalytics] = useState(null);
   const [financial, setFinancial] = useState(null);
   const [eggData, setEggData] = useState([]);
   const [birdData, setBirdData] = useState([]);
+  const [huskData, setHuskData] = useState([]);
+  const [expenseData, setExpenseData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     loadReportData();
-  }, []);
+  }, [selectedBatchId]);
 
   const loadReportData = async () => {
     try {
       setLoading(true);
       setError(null);
       
-      const [analyticsData, financialData, eggs, birds] = await Promise.all([
+      const [analyticsData, financialData, eggs, birds, husks, expenses] = await Promise.all([
         analyticsService.getAll(),
         financialService.getAll(),
         eggService.getAll({}),
-        birdService.getAll()
+        birdService.getAll(),
+        huskService.getAll({}),
+        expenseService.getAll({})
       ]);
       
       setAnalytics(analyticsData);
       setFinancial(financialData);
       setEggData(eggs);
       setBirdData(birds);
+      setHuskData(husks);
+      setExpenseData(expenses);
     } catch (err) {
       setError('Failed to load reports. Make sure the backend is running.');
       console.error('Reports error:', err);
@@ -61,11 +69,25 @@ function Reports() {
   const stats = analytics?.bird_statistics || {};
   const eggs = analytics?.egg_statistics || {};
 
-  const maxEggs = Math.max(...eggData.map(e => e.collected), 1);
+  const maxEggs = Math.max(...eggData.map(e => e.eggs_collected), 1);
   const maxDead = Math.max(...birdData.map(b => b.birds_dead), 1);
+
+  const selectedBatch = getSelectedBatch();
 
   return (
     <div>
+      {selectedBatch && (
+        <div className="batch-indicator">
+          <span className="batch-indicator-label">Viewing:</span>
+          <span className="batch-indicator-badge">{selectedBatch.name}</span>
+        </div>
+      )}
+      {!selectedBatch && (
+        <div className="batch-indicator batch-indicator-warning">
+          <span className="batch-indicator-label">Viewing:</span>
+          <span className="batch-indicator-badge">All Batches</span>
+        </div>
+      )}
       <div className="page-header">
         <h1>Reports</h1>
         <p>Financial summary and analytics</p>
@@ -74,6 +96,8 @@ function Reports() {
       <div className="form-tabs">
         <button className={activeTab === 'overview' ? 'active' : ''} onClick={() => setActiveTab('overview')}>Overview</button>
         <button className={activeTab === 'financial' ? 'active' : ''} onClick={() => setActiveTab('financial')}>Financial</button>
+        <button className={activeTab === 'husks' ? 'active' : ''} onClick={() => setActiveTab('husks')}>Husks</button>
+        <button className={activeTab === 'expenses' ? 'active' : ''} onClick={() => setActiveTab('expenses')}>Other Expenses</button>
         <button className={activeTab === 'production' ? 'active' : ''} onClick={() => setActiveTab('production')}>Production</button>
         <button className={activeTab === 'birds' ? 'active' : ''} onClick={() => setActiveTab('birds')}>Bird Records</button>
       </div>
@@ -182,7 +206,15 @@ function Reports() {
                 </div>
                 <div className="breakdown-item">
                   <span>💉 Vaccination Costs</span>
-                  <span>${financial?.expenses?.vaccinations?.total || 0}</span>
+                  <span>${financial?.expenses?.treatments?.total || 0}</span>
+                </div>
+                <div className="breakdown-item">
+                  <span>🌬️ Husks Costs</span>
+                  <span>${financial?.expenses?.husks?.total || 0}</span>
+                </div>
+                <div className="breakdown-item">
+                  <span>📋 Other Expenses</span>
+                  <span>${financial?.expenses?.other?.total || 0}</span>
                 </div>
                 <div className="breakdown-item total expense">
                   <span>Total Expenses</span>
@@ -211,6 +243,102 @@ function Reports() {
         </div>
       )}
 
+      {activeTab === 'husks' && (
+        <div className="section">
+          <h2>Husks Records</h2>
+          {huskData.length === 0 ? (
+            <div className="empty-state">
+              <p>No husk records available</p>
+            </div>
+          ) : (
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Quantity (kg)</th>
+                    <th>Cost ($)</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {huskData.map((husk, i) => (
+                    <tr key={i}>
+                      <td>{husk.husks_date}</td>
+                      <td className="highlight-primary">{husk.quantity}</td>
+                      <td className="highlight-warning">${husk.cost}</td>
+                      <td>{husk.notes || '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {huskData.length > 0 && (
+            <div className="stats-grid" style={{ marginTop: '1rem' }}>
+              <div className="stat-card">
+                <h3>Total Quantity</h3>
+                <div className="stat-value">{huskData.reduce((sum, h) => sum + (h.quantity || 0), 0)} kg</div>
+              </div>
+              <div className="stat-card">
+                <h3>Total Cost</h3>
+                <div className="stat-value">${huskData.reduce((sum, h) => sum + (h.cost || 0), 0).toFixed(2)}</div>
+              </div>
+              <div className="stat-card">
+                <h3>Records</h3>
+                <div className="stat-value">{huskData.length}</div>
+              </div>
+            </div>
+            )}
+        </div>
+      )}
+
+      {activeTab === 'expenses' && (
+        <div className="section">
+          <h2>Other Expenses Records</h2>
+          {expenseData.length === 0 ? (
+            <div className="empty-state">
+              <p>No expense records available</p>
+            </div>
+          ) : (
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Description</th>
+                    <th>Amount ($)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenseData.map((expense, i) => (
+                    <tr key={i}>
+                      <td>{expense.expense_date}</td>
+                      <td className="highlight-primary">{expense.expense_type}</td>
+                      <td>{expense.description || '-'}</td>
+                      <td className="highlight-warning">{expense.amount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {expenseData.length > 0 && (
+            <div className="stats-grid" style={{ marginTop: '1rem' }}>
+              <div className="stat-card">
+                <h3>Total Amount</h3>
+                <div className="stat-value">${expenseData.reduce((sum, e) => sum + (e.amount || 0), 0).toFixed(2)}</div>
+              </div>
+              <div className="stat-card">
+                <h3>Records</h3>
+                <div className="stat-value">{expenseData.length}</div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'production' && (
         <div className="section">
           <h2>Egg Production Chart</h2>
@@ -221,10 +349,10 @@ function Reports() {
           ) : (
             <div className="production-chart">
               {eggData.map((egg, i) => {
-                const height = (egg.collected / maxEggs) * 100;
+                const height = (egg.eggs_collected / maxEggs) * 100;
                 return (
                   <div key={i} className="production-bar-wrapper">
-                    <div className="production-bar-value">{egg.collected}</div>
+                    <div className="production-bar-value">{egg.eggs_collected}</div>
                     <div className="production-bar-track">
                       <div 
                         className="production-bar-fill" 
@@ -235,7 +363,7 @@ function Reports() {
                       {new Date(egg.production_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                     </div>
                     <div className="production-bar-sold">
-                      Sold: {egg.sold}
+                      Sold: {egg.eggs_sold} | Broken: {egg.broken_eggs || 0}
                     </div>
                   </div>
                 );
@@ -251,7 +379,8 @@ function Reports() {
                   <th>Date</th>
                   <th>Collected</th>
                   <th>Sold</th>
-                  <th>Unsold</th>
+                  <th>Broken</th>
+                  <th>Trays</th>
                   <th>Price/Egg</th>
                   <th>Revenue</th>
                 </tr>
@@ -260,9 +389,10 @@ function Reports() {
                 {eggData.map((egg, i) => (
                   <tr key={i}>
                     <td>{egg.production_date}</td>
-                    <td className="highlight-primary">{egg.collected}</td>
-                    <td>{egg.sold}</td>
-                    <td>{egg.collected - egg.sold}</td>
+                    <td className="highlight-primary">{egg.eggs_collected}</td>
+                    <td>{egg.eggs_sold}</td>
+                    <td className={egg.broken_eggs > 0 ? 'highlight-danger' : ''}>{egg.broken_eggs || 0}</td>
+                    <td>{egg.trays_count || 0} trays {egg.extra_eggs || 0} eggs</td>
                     <td>${egg.price_per_egg || 0}</td>
                     <td className="highlight-success">${egg.total_revenue || 0}</td>
                   </tr>
