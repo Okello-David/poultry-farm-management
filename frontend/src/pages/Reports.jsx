@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { analyticsService, financialService, eggService, birdService, feedService, birdSalesService, vaccinationService, huskService, expenseService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
+import { formatCurrency, formatDate } from '../utils/format';
 
 function Reports() {
   const { selectedBatchId, getSelectedBatch } = useBatch();
@@ -182,15 +183,15 @@ function Reports() {
               <div className="breakdown">
                 <div className="breakdown-item">
                   <span>🥚 Egg Revenue</span>
-                  <span>${financial?.revenue?.eggs || 0}</span>
+                  <span>formatCurrency(financial?.revenue?.eggs || 0)</span>
                 </div>
                 <div className="breakdown-item">
                   <span>🐔 Bird Sales Revenue</span>
-                  <span>${financial?.revenue?.bird_sales || 0}</span>
+                  <span>formatCurrency(financial?.revenue?.bird_sales || 0)</span>
                 </div>
                 <div className="breakdown-item total">
                   <span>Total Revenue</span>
-                  <span>${financial?.revenue?.total || 0}</span>
+                  <span>{formatCurrency(financial?.revenue?.total || 0)}</span>
                 </div>
               </div>
             </div>
@@ -202,23 +203,23 @@ function Reports() {
               <div className="breakdown">
                 <div className="breakdown-item">
                   <span>🌾 Feed Costs</span>
-                  <span>${financial?.expenses?.feed?.total || 0}</span>
+                  <span>{formatCurrency(financial?.expenses?.feed?.total || 0)}</span>
                 </div>
                 <div className="breakdown-item">
                   <span>💉 Vaccination Costs</span>
-                  <span>${financial?.expenses?.treatments?.total || 0}</span>
+                  <span>{formatCurrency(financial?.expenses?.treatments?.total || 0)}</span>
                 </div>
                 <div className="breakdown-item">
                   <span>🌬️ Husks Costs</span>
-                  <span>${financial?.expenses?.husks?.total || 0}</span>
+                  <span>{formatCurrency(financial?.expenses?.husks?.total || 0)}</span>
                 </div>
                 <div className="breakdown-item">
                   <span>📋 Other Expenses</span>
-                  <span>${financial?.expenses?.other?.total || 0}</span>
+                  <span>{formatCurrency(financial?.expenses?.other?.total || 0)}</span>
                 </div>
                 <div className="breakdown-item total expense">
                   <span>Total Expenses</span>
-                  <span>${financial?.expenses?.total || 0}</span>
+                  <span>{formatCurrency(financial?.expenses?.total || 0)}</span>
                 </div>
               </div>
             </div>
@@ -233,7 +234,7 @@ function Reports() {
                 {financial?.summary?.status === 'break_even' && '⚖️ BREAK EVEN'}
               </div>
               <div className="result-amount">
-                ${Math.abs(financial?.summary?.profit || 0)}
+                formatCurrency(Math.abs(financial?.summary?.profit || 0))
               </div>
               <div className="result-margin">
                 Profit Margin: {financial?.summary?.profit_margin || 0}%
@@ -266,7 +267,7 @@ function Reports() {
                     <tr key={i}>
                       <td>{husk.husks_date}</td>
                       <td className="highlight-primary">{husk.quantity}</td>
-                      <td className="highlight-warning">${husk.cost}</td>
+                      <td className="highlight-warning">{formatCurrency(husk.cost)}</td>
                       <td>{husk.notes || '-'}</td>
                     </tr>
                   ))}
@@ -282,7 +283,7 @@ function Reports() {
               </div>
               <div className="stat-card">
                 <h3>Total Cost</h3>
-                <div className="stat-value">${huskData.reduce((sum, h) => sum + (h.cost || 0), 0).toFixed(2)}</div>
+                <div className="stat-value">{formatCurrency(huskData.reduce((sum, h) => sum + (h.cost || 0), 0))}</div>
               </div>
               <div className="stat-card">
                 <h3>Records</h3>
@@ -328,7 +329,7 @@ function Reports() {
             <div className="stats-grid" style={{ marginTop: '1rem' }}>
               <div className="stat-card">
                 <h3>Total Amount</h3>
-                <div className="stat-value">${expenseData.reduce((sum, e) => sum + (e.amount || 0), 0).toFixed(2)}</div>
+                <div className="stat-value">{formatCurrency(expenseData.reduce((sum, e) => sum + (e.amount || 0), 0))}</div>
               </div>
               <div className="stat-card">
                 <h3>Records</h3>
@@ -360,7 +361,7 @@ function Reports() {
                       ></div>
                     </div>
                     <div className="production-bar-date">
-                      {new Date(egg.production_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                      {formatDate(egg.production_date)}
                     </div>
                     <div className="production-bar-sold">
                       Sold: {egg.eggs_sold} | Broken: {egg.broken_eggs || 0}
@@ -393,8 +394,8 @@ function Reports() {
                     <td>{egg.eggs_sold}</td>
                     <td className={egg.broken_eggs > 0 ? 'highlight-danger' : ''}>{egg.broken_eggs || 0}</td>
                     <td>{egg.trays_count || 0} trays {egg.extra_eggs || 0} eggs</td>
-                    <td>${egg.price_per_egg || 0}</td>
-                    <td className="highlight-success">${egg.total_revenue || 0}</td>
+                    <td>{formatCurrency(egg.price_per_egg)}</td>
+                    <td className="highlight-success">{formatCurrency(egg.total_revenue)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -424,7 +425,7 @@ function Reports() {
                       ></div>
                     </div>
                     <div className="production-bar-date">
-                      {new Date(bird.record_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                      {formatDate(bird.record_date)}
                     </div>
                     <div className="production-bar-sick">
                       Sick: {bird.birds_sick}

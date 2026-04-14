@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { recommendationsService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
+import { formatCurrency, formatDate } from '../utils/format';
 
 function Recommendations() {
   const { selectedBatchId, getSelectedBatch } = useBatch();
@@ -120,7 +121,7 @@ function Recommendations() {
               </div>
               <div className="metric-card">
                 <span className="metric-label">Revenue</span>
-                <span className="metric-value">${stats.total_revenue || 0}</span>
+                <span className="metric-value">{formatCurrency(stats.total_revenue)}</span>
               </div>
             </div>
           </div>

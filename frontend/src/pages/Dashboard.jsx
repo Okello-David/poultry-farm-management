@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { analyticsService, financialService, eggService, birdSalesService, huskService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
+import { formatCurrency, formatDate } from '../utils/format';
 
 function Dashboard() {
   const { selectedBatchId, getSelectedBatch } = useBatch();
@@ -126,18 +127,18 @@ function Dashboard() {
         <div className="stat-card highlight-revenue">
           <div className="stat-icon">💰</div>
           <h3>Revenue</h3>
-          <div className="stat-value">${financial?.total_revenue || 0}</div>
+          <div className="stat-value">{formatCurrency(financial?.total_revenue || 0)}</div>
           <div className="stat-detail">
-            Eggs: ${financial?.breakdown?.revenue?.eggs || 0} | Birds: ${financial?.breakdown?.revenue?.bird_sales || 0}
+            Eggs: {formatCurrency(financial?.breakdown?.revenue?.eggs || 0)} | Birds: {formatCurrency(financial?.breakdown?.revenue?.bird_sales || 0)}
           </div>
         </div>
 
         <div className="stat-card highlight-expense">
           <div className="stat-icon">📤</div>
           <h3>Expenses</h3>
-          <div className="stat-value">${financial?.total_expenses || 0}</div>
+          <div className="stat-value">{formatCurrency(financial?.total_expenses || 0)}</div>
           <div className="stat-detail">
-            Feed: ${financial?.breakdown?.expenses?.feed || 0} | Treatments: ${financial?.breakdown?.expenses?.treatments || 0} | Husks: ${financial?.breakdown?.expenses?.husks || 0}
+            Feed: {formatCurrency(financial?.breakdown?.expenses?.feed || 0)} | Treatments: {formatCurrency(financial?.breakdown?.expenses?.treatments || 0)} | Husks: {formatCurrency(financial?.breakdown?.expenses?.husks || 0)}
           </div>
         </div>
 
@@ -146,7 +147,7 @@ function Dashboard() {
           <h3>Husks Input</h3>
           <div className="stat-value">{huskTotals?.total_quantity || 0} kg</div>
           <div className="stat-detail">
-            Cost: ${huskTotals?.total_cost || 0}
+            Cost: {formatCurrency(huskTotals?.total_cost || 0)}
           </div>
         </div>
 
@@ -154,7 +155,7 @@ function Dashboard() {
           <div className="stat-icon">{(financial?.profit_loss || 0) >= 0 ? '📈' : '📉'}</div>
           <h3>Net Profit/Loss</h3>
           <div className="stat-value">
-            {(financial?.profit_loss || 0) >= 0 ? '+' : ''}{financial?.profit_loss || 0}
+            {(financial?.profit_loss || 0) >= 0 ? '+' : ''}{formatCurrency(financial?.profit_loss || 0)}
           </div>
           <div className="stat-detail">
             Margin: {financial?.profit_margin || 0}%
@@ -190,7 +191,7 @@ function Dashboard() {
                     ></div>
                   </div>
                   <div className="chart-bar-label">
-                    {new Date(egg.production_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    {formatDate(egg.production_date)}
                   </div>
                 </div>
               );

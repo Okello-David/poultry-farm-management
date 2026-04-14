@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { birdService, feedService, vaccinationService, eggService, birdSalesService, huskService, expenseService, batchService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
 import { useAuth } from '../context/AuthContext';
+import { formatCurrency, formatDate } from '../utils/format';
 
 function InputForms() {
   const { selectedBatchId, getSelectedBatch } = useBatch();
@@ -910,7 +911,7 @@ function InputForms() {
                       <tr key={batch.id}>
                         <td>{batch.name}</td>
                         <td>{batch.description || '-'}</td>
-                        <td>{new Date(batch.created_at).toLocaleDateString()}</td>
+                        <td>{formatDate(batch.created_at)}</td>
                       </tr>
                     ))}
                   </tbody>
