@@ -1,10 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { analyticsService, financialService, eggService, birdSalesService, huskService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
+import { useReportFilters } from '../context/ReportFilterContext';
 import { formatCurrency, formatDate } from '../utils/format';
+import EggProductionChart from '../components/EggProductionChart';
+import ExpensesChart from '../components/ExpensesChart';
+import ProfitChart from '../components/ProfitChart';
+import { ReportFilters } from '../context/ReportFilterContext';
 
 function Dashboard() {
   const { selectedBatchId, getSelectedBatch } = useBatch();
+  const { filters } = useReportFilters();
   const [analytics, setAnalytics] = useState(null);
   const [financial, setFinancial] = useState(null);
   const [recentEggs, setRecentEggs] = useState([]);
@@ -14,18 +20,23 @@ function Dashboard() {
 
   useEffect(() => {
     loadDashboardData();
-  }, [selectedBatchId]);
+  }, [selectedBatchId, filters.batch_id, filters.start_date, filters.end_date]);
 
   const loadDashboardData = async () => {
     try {
       setLoading(true);
       setError(null);
       
+      const filterParams = {};
+      if (filters.batch_id) filterParams.batch_id = filters.batch_id;
+      if (filters.start_date) filterParams.start_date = filters.start_date;
+      if (filters.end_date) filterParams.end_date = filters.end_date;
+      
       const [analyticsData, financialData, eggsData, huskTotalsData] = await Promise.all([
-        analyticsService.getAll(),
-        financialService.getProfitLoss(),
-        eggService.getAll({}),
-        huskService.getTotals({})
+        analyticsService.getAll(filterParams),
+        financialService.getProfitLoss(filterParams),
+        eggService.getAll(filterParams),
+        huskService.getTotals(filterParams)
       ]);
       
       setAnalytics(analyticsData);
@@ -83,6 +94,22 @@ function Dashboard() {
       <div className="page-header">
         <h1>Dashboard</h1>
         <p>Overview of your poultry farm operations</p>
+      </div>
+
+      <ReportFilters showBatch={true} compact={true} />
+
+      <div className="charts-section">
+        <div className="chart-full">
+          <EggProductionChart />
+        </div>
+        <div className="charts-grid">
+          <div className="chart-section">
+            <ExpensesChart />
+          </div>
+          <div className="chart-section">
+            <ProfitChart />
+          </div>
+        </div>
       </div>
 
       <div className="stats-grid">
@@ -173,32 +200,6 @@ function Dashboard() {
           </div>
         </div>
       </div>
-
-      {recentEggs.length > 0 && (
-        <div className="section">
-          <h2>Recent Egg Production Trend</h2>
-          <div className="mini-chart">
-            {recentEggs.map((egg, i) => {
-              const maxEggs = Math.max(...recentEggs.map(e => e.collected), 1);
-              const height = (egg.collected / maxEggs) * 100;
-              return (
-                <div key={i} className="chart-bar-wrapper">
-                  <div className="chart-bar-value">{egg.collected}</div>
-                  <div className="chart-bar-container">
-                    <div 
-                      className="chart-bar-fill" 
-                      style={{ height: `${height}%` }}
-                    ></div>
-                  </div>
-                  <div className="chart-bar-label">
-                    {formatDate(egg.production_date)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <div className="section">
         <h2>Efficiency Metrics</h2>

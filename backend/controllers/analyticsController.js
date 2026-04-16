@@ -24,11 +24,26 @@ const getAllBatchesAnalytics = () => {
   return analyticsService.getAllBatchesAnalytics();
 };
 
+const getEggsTrend = (filters) => {
+  return analyticsService.getEggsTrend(filters);
+};
+
+const getExpensesTrend = (filters) => {
+  return analyticsService.getExpensesTrend(filters);
+};
+
+const getProfitTrend = (filters) => {
+  return analyticsService.getProfitTrend(filters);
+};
+
 module.exports = {
   getAnalytics,
   getMortality,
   getProductivity,
   getSickBirds,
   getBatchAnalytics,
-  getAllBatchesAnalytics
+  getAllBatchesAnalytics,
+  getEggsTrend,
+  getExpensesTrend,
+  getProfitTrend
 };

@@ -244,6 +244,18 @@ export const analyticsService = {
   getSickBirds: (params = {}) => {
     const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
     return fetchWithAuth(`${API_BASE}/analytics/sick-birds${query ? `?${query}` : ''}`);
+  },
+  getEggsTrend: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/analytics/eggs-trend${query ? `?${query}` : ''}`);
+  },
+  getExpensesTrend: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/analytics/expenses-trend${query ? `?${query}` : ''}`);
+  },
+  getProfitTrend: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/analytics/profit-trend${query ? `?${query}` : ''}`);
   }
 };
 
@@ -306,4 +318,31 @@ export const batchService = {
     body: JSON.stringify(data)
   }),
   delete: (id) => fetchWithAuth(`${API_BASE}/batches/${id}`, { method: 'DELETE' })
+};
+
+export const historyService = {
+  getEggs: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/eggs${query ? `?${query}` : ''}`);
+  },
+  getFeed: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/feed${query ? `?${query}` : ''}`);
+  },
+  getHusks: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/husks${query ? `?${query}` : ''}`);
+  },
+  getTreatments: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/treatments${query ? `?${query}` : ''}`);
+  },
+  getExpenses: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/expenses${query ? `?${query}` : ''}`);
+  },
+  getBirdSales: (params = {}) => {
+    const query = new URLSearchParams(buildQueryWithBatch(params)).toString();
+    return fetchWithAuth(`${API_BASE}/history/bird-sales${query ? `?${query}` : ''}`);
+  }
 };

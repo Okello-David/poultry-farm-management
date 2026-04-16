@@ -358,6 +358,151 @@ const getAllBatchesAnalytics = () => {
   };
 };
 
+const getEggsTrend = (filters) => {
+  const { batch_id, start_date, end_date } = filters || {};
+  const whereConditions = [];
+  const params = [];
+  
+  if (batch_id) {
+    whereConditions.push('batch_id = ?');
+    params.push(batch_id);
+  }
+  if (start_date) {
+    whereConditions.push('production_date >= ?');
+    params.push(start_date);
+  }
+  if (end_date) {
+    whereConditions.push('production_date <= ?');
+    params.push(end_date);
+  }
+  
+  const whereClause = whereConditions.length > 0 ? 'WHERE ' + whereConditions.join(' AND ') : '';
+  
+  const data = db.prepare(
+    `SELECT production_date as date, SUM(eggs_collected) as eggs_collected 
+     FROM egg_production ${whereClause} 
+     GROUP BY production_date 
+     ORDER BY production_date ASC`
+  ).all(...params);
+  
+  return data.map(row => ({
+    date: row.date,
+    eggs_collected: row.eggs_collected
+  }));
+};
+
+const getExpensesTrend = (filters) => {
+  const { batch_id, start_date, end_date } = filters || {};
+  
+  const buildParams = () => {
+    const params = [];
+    if (batch_id) params.push(batch_id);
+    if (start_date) params.push(start_date);
+    if (end_date) params.push(end_date);
+    return params;
+  };
+  
+  const buildConditions = (dateField) => {
+    const conds = [];
+    if (batch_id) conds.push('batch_id = ?');
+    if (start_date) conds.push(`${dateField} >= ?`);
+    if (end_date) conds.push(`${dateField} <= ?`);
+    return conds.length > 0 ? 'WHERE ' + conds.join(' AND ') : '';
+  };
+  
+  const feedData = db.prepare(
+    `SELECT feed_date as date, SUM(cost) as amount FROM feed ${buildConditions('feed_date')} GROUP BY feed_date`
+  ).all(...buildParams());
+  
+  const huskData = db.prepare(
+    `SELECT husks_date as date, SUM(cost) as amount FROM husks ${buildConditions('husks_date')} GROUP BY husks_date`
+  ).all(...buildParams());
+  
+  const treatmentData = db.prepare(
+    `SELECT treatment_date as date, SUM(cost) as amount FROM treatments ${buildConditions('treatment_date')} GROUP BY treatment_date`
+  ).all(...buildParams());
+  
+  const otherData = db.prepare(
+    `SELECT expense_date as date, SUM(amount) as amount FROM expenses ${buildConditions('expense_date')} GROUP BY expense_date`
+  ).all(...buildParams());
+  
+  const expenseMap = {};
+  [feedData, huskData, treatmentData, otherData].forEach(arr => {
+    arr.forEach(e => {
+      if (!expenseMap[e.date]) expenseMap[e.date] = 0;
+      expenseMap[e.date] += e.amount;
+    });
+  });
+  
+  return Object.entries(expenseMap)
+    .map(([date, total]) => ({ date, total: parseFloat(total.toFixed(2)) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+};
+
+const getProfitTrend = (filters) => {
+  const { batch_id, start_date, end_date } = filters || {};
+  
+  const buildParams = () => {
+    const params = [];
+    if (batch_id) params.push(batch_id);
+    if (start_date) params.push(start_date);
+    if (end_date) params.push(end_date);
+    return params;
+  };
+  
+  const eggsTrend = getEggsTrend(filters);
+  const expensesTrend = getExpensesTrend(filters);
+  
+  const buildConditions = (dateField) => {
+    const conds = [];
+    if (batch_id) conds.push('batch_id = ?');
+    if (start_date) conds.push(`${dateField} >= ?`);
+    if (end_date) conds.push(`${dateField} <= ?`);
+    return conds.length > 0 ? 'WHERE ' + conds.join(' AND ') : '';
+  };
+  
+  const eggSales = db.prepare(
+    `SELECT sale_date as date, SUM(total_revenue) as revenue FROM egg_production ${buildConditions('sale_date')} GROUP BY sale_date`
+  ).all(...buildParams());
+  
+  const birdSales = db.prepare(
+    `SELECT sale_date as date, SUM(total_revenue) as revenue FROM bird_sales ${buildConditions('sale_date')} GROUP BY sale_date`
+  ).all(...buildParams());
+  
+  const revenueMap = {};
+  eggSales.forEach(e => {
+    if (!revenueMap[e.date]) revenueMap[e.date] = 0;
+    revenueMap[e.date] += e.revenue;
+  });
+  birdSales.forEach(e => {
+    if (!revenueMap[e.date]) revenueMap[e.date] = 0;
+    revenueMap[e.date] += e.revenue;
+  });
+  
+  const expenseMap = {};
+  expensesTrend.forEach(e => {
+    expenseMap[e.date] = e.total;
+  });
+  
+  const allDates = new Set([
+    ...eggsTrend.map(e => e.date),
+    ...expensesTrend.map(e => e.date),
+    ...Object.keys(revenueMap)
+  ]);
+  
+  return Array.from(allDates).sort().map(date => {
+    const revenue = revenueMap[date] || 0;
+    const expenses = expenseMap[date] || 0;
+    const profit = revenue - expenses;
+    return {
+      date,
+      revenue: parseFloat(revenue.toFixed(2)),
+      expenses: parseFloat(expenses.toFixed(2)),
+      profit: parseFloat(profit.toFixed(2))
+    };
+  });
+};
+
 module.exports = {
   calculateMortalityRate,
   calculateProductivityRate,
@@ -372,5 +517,8 @@ module.exports = {
   getProductivity,
   getSickBirds,
   getBatchAnalytics,
-  getAllBatchesAnalytics
+  getAllBatchesAnalytics,
+  getEggsTrend,
+  getExpensesTrend,
+  getProfitTrend
 };

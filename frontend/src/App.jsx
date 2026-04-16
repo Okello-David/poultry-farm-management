@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Route, Link, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { BatchProvider, useBatch } from './context/BatchContext';
+import { ReportFilterProvider } from './context/ReportFilterContext';
 import Dashboard from './pages/Dashboard';
 import InputForms from './pages/InputForms';
 import Reports from './pages/Reports';
 import Recommendations from './pages/Recommendations';
 import Login from './pages/Login';
+import History from './pages/History';
 import './styles/index.css';
 
 function BatchSelector() {
@@ -38,6 +40,7 @@ function Navigation({ sidebarOpen, setSidebarOpen }) {
   const links = [
     { path: '/', label: 'Dashboard', icon: '📊' },
     { path: '/input', label: 'Input Forms', icon: '📝' },
+    { path: '/history', label: 'History', icon: '📜' },
     { path: '/reports', label: 'Reports', icon: '📈' },
     { path: '/recommendations', label: 'Recommendations', icon: '💡' }
   ];
@@ -101,6 +104,7 @@ function AppContent() {
       <main className={`main-content ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <Route exact path="/" component={Dashboard} />
         <Route path="/input" component={InputForms} />
+        <Route path="/history" component={History} />
         <Route path="/reports" component={Reports} />
         <Route path="/recommendations" component={Recommendations} />
       </main>
@@ -112,11 +116,13 @@ function App() {
   return (
     <AuthProvider>
       <BatchProvider>
-        <BrowserRouter>
-          <div className="app-container">
-            <AppContent />
-          </div>
-        </BrowserRouter>
+        <ReportFilterProvider>
+          <BrowserRouter>
+            <div className="app-container">
+              <AppContent />
+            </div>
+          </BrowserRouter>
+        </ReportFilterProvider>
       </BatchProvider>
     </AuthProvider>
   );

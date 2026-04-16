@@ -57,4 +57,37 @@ router.get('/sick-birds', (req, res) => {
   }
 });
 
+router.get('/eggs-trend', (req, res) => {
+  try {
+    const { batch_id, start_date, end_date } = req.query;
+    const filters = { batch_id, start_date, end_date };
+    const trend = analyticsController.getEggsTrend(filters);
+    res.json(trend);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get('/expenses-trend', (req, res) => {
+  try {
+    const { batch_id, start_date, end_date } = req.query;
+    const filters = { batch_id, start_date, end_date };
+    const trend = analyticsController.getExpensesTrend(filters);
+    res.json(trend);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get('/profit-trend', (req, res) => {
+  try {
+    const { batch_id, start_date, end_date } = req.query;
+    const filters = { batch_id, start_date, end_date };
+    const trend = analyticsController.getProfitTrend(filters);
+    res.json(trend);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 module.exports = router;
