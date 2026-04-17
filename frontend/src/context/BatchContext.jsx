@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { batchService } from '../services/api';
 import { useAuth } from './AuthContext';
 
@@ -11,13 +11,11 @@ export function BatchProvider({ children }) {
   const [batchMissing, setBatchMissing] = useState(false);
   const { token } = useAuth();
 
-  useEffect(() => {
-    if (token) {
-      loadBatches();
+  const loadBatches = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
     }
-  }, [token]);
-
-  const loadBatches = async () => {
     try {
       const data = await batchService.getAll();
       setBatches(data);
@@ -38,11 +36,16 @@ export function BatchProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    loadBatches();
+  }, [loadBatches]);
 
   const selectBatch = (batchId) => {
-    setSelectedBatchId(batchId);
-    localStorage.setItem('selectedBatchId', batchId || '');
+    const newBatchId = batchId || '';
+    setSelectedBatchId(newBatchId);
+    localStorage.setItem('selectedBatchId', newBatchId);
     setBatchMissing(false);
   };
 
@@ -55,6 +58,10 @@ export function BatchProvider({ children }) {
     return batches.find(b => b.id === parseInt(selectedBatchId)) || null;
   };
 
+  const getBatchId = () => {
+    return selectedBatchId ? parseInt(selectedBatchId) : null;
+  };
+
   return (
     <BatchContext.Provider value={{ 
       batches, 
@@ -64,6 +71,7 @@ export function BatchProvider({ children }) {
       batchMissing,
       clearBatchMissing,
       getSelectedBatch,
+      getBatchId,
       refreshBatches: loadBatches
     }}>
       {children}

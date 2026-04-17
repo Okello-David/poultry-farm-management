@@ -1,5 +1,10 @@
 const errorHandler = (err, req, res, next) => {
-  console.error('Error:', err.message);
+  console.error('[ERROR]', new Date().toISOString());
+  console.error('  Path:', req.method, req.path);
+  console.error('  Message:', err.message);
+  if (err.stack) {
+    console.error('  Stack:', err.stack.split('\n').slice(0, 3).join('\n'));
+  }
 
   const statusCode = err.statusCode || 500;
   const message = err.message || 'Internal server error';
@@ -33,6 +38,7 @@ const errorHandler = (err, req, res, next) => {
 };
 
 const notFoundHandler = (req, res) => {
+  console.warn('[WARN]', new Date().toISOString(), 'Route not found:', req.method, req.path);
   res.status(404).json({
     success: false,
     message: 'Route not found'

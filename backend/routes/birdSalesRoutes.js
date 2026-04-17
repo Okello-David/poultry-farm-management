@@ -17,7 +17,7 @@ router.get('/:id', (req, res, next) => {
   res.json(sale);
 });
 
-router.post('/', (req, res, next) => {
+router.post('/', requireBatch, (req, res, next) => {
   const errors = validators.validateBirdSaleRecord(req.body, false);
   if (errors.length > 0) {
     return res.status(400).json({ success: false, message: 'Validation failed', details: errors });

@@ -1,15 +1,21 @@
-import { useState, createContext, useContext } from 'react';
+import { useState, createContext, useContext, useEffect } from 'react';
 import { useBatch } from '../context/BatchContext';
 
 const ReportFilterContext = createContext(null);
 
 export function ReportFilterProvider({ children }) {
-  const { batches } = useBatch();
+  const { batches, selectedBatchId } = useBatch();
   const [filters, setFilters] = useState({
     batch_id: '',
     start_date: '',
     end_date: ''
   });
+
+  useEffect(() => {
+    if (selectedBatchId) {
+      setFilters(prev => ({ ...prev, batch_id: selectedBatchId }));
+    }
+  }, [selectedBatchId]);
 
   const updateFilter = (key, value) => {
     setFilters(prev => ({ ...prev, [key]: value }));
@@ -17,7 +23,7 @@ export function ReportFilterProvider({ children }) {
 
   const clearFilters = () => {
     setFilters({
-      batch_id: '',
+      batch_id: selectedBatchId || '',
       start_date: '',
       end_date: ''
     });
@@ -25,7 +31,8 @@ export function ReportFilterProvider({ children }) {
 
   const getFilterParams = () => {
     const params = {};
-    if (filters.batch_id) params.batch_id = filters.batch_id;
+    const batchId = filters.batch_id || selectedBatchId;
+    if (batchId) params.batch_id = parseInt(batchId);
     if (filters.start_date) params.start_date = filters.start_date;
     if (filters.end_date) params.end_date = filters.end_date;
     return params;

@@ -194,12 +194,30 @@ const isValidPassword = (password) => {
   return password && password.length >= 6;
 };
 
+const validateTreatmentRecord = (data, isUpdate = false) => {
+  const errors = [];
+
+  if (!isUpdate) {
+    const nameError = isRequired(data.name, 'name');
+    if (nameError) errors.push(nameError);
+
+    const dateError = isRequired(data.treatment_date, 'treatment_date');
+    if (dateError) errors.push(dateError);
+  }
+
+  const costError = isNonNegative(data.cost, 'cost');
+  if (costError) errors.push(costError);
+
+  return errors;
+};
+
 module.exports = {
   isNonNegative,
   isRequired,
   validateBirdRecord,
   validateFeedRecord,
   validateVaccinationRecord,
+  validateTreatmentRecord,
   validateEggProductionRecord,
   validateBirdSaleRecord,
   validateUserRegistration,

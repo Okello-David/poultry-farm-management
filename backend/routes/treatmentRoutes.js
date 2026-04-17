@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const treatmentController = require('../controllers/treatmentController');
 const { requireBatch } = require('../middleware/batchMiddleware');
+const validators = require('../utils/validators');
 
 router.get('/', (req, res, next) => {
   const treatments = treatmentController.getAllTreatments(req.query);
@@ -16,7 +17,7 @@ router.get('/:id', (req, res, next) => {
   res.json(treatment);
 });
 
-router.post('/', (req, res, next) => {
+router.post('/', requireBatch, (req, res, next) => {
   const { name, cost, treatment_date, notes } = req.body;
   
   if (!name || name.trim() === '') {

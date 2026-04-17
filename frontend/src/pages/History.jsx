@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import DataTable from '../components/DataTable';
 import { historyService } from '../services/api';
+import { useBatch } from '../context/BatchContext';
 import { useReportFilters } from '../context/ReportFilterContext';
 import { formatCurrency, formatDate } from '../utils/format';
 
@@ -9,6 +10,7 @@ function History() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const { selectedBatchId } = useBatch();
   const { getFilterParams } = useReportFilters();
 
   const tabs = [
@@ -22,7 +24,7 @@ function History() {
 
   useEffect(() => {
     fetchData();
-  }, [activeTab]);
+  }, [activeTab, selectedBatchId]);
 
   const fetchData = async () => {
     try {

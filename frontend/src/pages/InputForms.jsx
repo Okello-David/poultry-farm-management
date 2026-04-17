@@ -5,13 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate } from '../utils/format';
 
 function InputForms() {
-  const { selectedBatchId, getSelectedBatch } = useBatch();
+  const { selectedBatchId, getSelectedBatch, batches, refreshBatches } = useBatch();
   const { token } = useAuth();
   const [activeForm, setActiveForm] = useState('birds');
   const [message, setMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [batches, setBatches] = useState([]);
-  const [selectedBatch, setSelectedBatch] = useState('');
 
   const checkBatchSelected = (formName) => {
     if (!selectedBatchId) {
@@ -21,31 +19,11 @@ function InputForms() {
     return true;
   };
 
-  const loadBatches = async () => {
-    try {
-      const data = await batchService.getAll();
-      setBatches(data);
-    } catch (error) {
-      console.error('Error loading batches:', error);
-    }
-  };
-
   useEffect(() => {
-    loadBatches();
-  }, [token]);
-
-  useEffect(() => {
-    if (selectedBatchId) {
-      setBirdForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setFeedForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setTreatmentForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setEggForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setSalesForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setHuskForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setExpenseForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setSelectedBatch(selectedBatchId);
+    if (activeForm === 'batch' && batches.length === 0) {
+      refreshBatches();
     }
-  }, [selectedBatchId]);
+  }, [activeForm]);
 
   const [birdForm, setBirdForm] = useState({
     batch_id: '',

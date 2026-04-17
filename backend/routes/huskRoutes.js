@@ -16,7 +16,7 @@ router.get('/:id', (req, res, next) => {
   res.json(husk);
 });
 
-router.post('/', (req, res, next) => {
+router.post('/', requireBatch, (req, res, next) => {
   const { quantity, cost, husks_date, notes } = req.body;
   
   if (!quantity || quantity <= 0) {
