@@ -33,10 +33,6 @@ const getExpenseById = (id) => {
 const createExpense = (data) => {
   const { batch_id, expense_type, description, amount, expense_date } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const stmt = db.prepare(`
     INSERT INTO expenses (batch_id, expense_type, description, amount, expense_date)
     VALUES (?, ?, ?, ?, ?)

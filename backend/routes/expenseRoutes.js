@@ -16,7 +16,7 @@ router.get('/:id', (req, res, next) => {
   res.json(expense);
 });
 
-router.post('/', requireBatch, (req, res, next) => {
+router.post('/', (req, res, next) => {
   const { expense_type, description, amount, expense_date } = req.body;
   
   if (!expense_type || expense_type.trim() === '') {

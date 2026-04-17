@@ -14,10 +14,6 @@ const getBirdById = (id) => {
 const createBird = (data) => {
   const { batch_id, record_date, total_birds, birds_added, birds_dead, birds_sick, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const stmt = db.prepare(`
     INSERT INTO birds (batch_id, record_date, total_birds, birds_added, birds_dead, birds_sick, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?)

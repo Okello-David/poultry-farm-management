@@ -31,10 +31,6 @@ const getHuskById = (id) => {
 const createHusk = (data) => {
   const { batch_id, quantity, cost, husks_date, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const result = db.prepare(`
     INSERT INTO husks (batch_id, quantity, cost, husks_date, notes)
     VALUES (?, ?, ?, ?, ?)

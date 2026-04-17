@@ -6,7 +6,7 @@ const getSelectedBatchId = () => localStorage.getItem('selectedBatchId') || null
 const withBatchId = (data) => {
   const batch_id = getSelectedBatchId();
   if (!batch_id) {
-    throw new Error('BATCH_REQUIRED');
+    return data;
   }
   return { ...data, batch_id: parseInt(batch_id) };
 };

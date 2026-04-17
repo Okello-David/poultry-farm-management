@@ -35,10 +35,6 @@ const getEggProductionById = (id) => {
 const createEggProduction = (data) => {
   const { batch_id, eggs_collected, eggs_sold, broken_eggs, trays_count, extra_eggs, price_per_egg, production_date, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const collected = eggs_collected || 0;
   const sold = Math.min(eggs_sold || 0, collected);
   const broken = Math.min(broken_eggs || 0, collected);

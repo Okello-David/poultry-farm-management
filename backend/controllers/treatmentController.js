@@ -29,10 +29,6 @@ const getTreatmentById = (id) => {
 const createTreatment = (data) => {
   const { batch_id, name, cost, treatment_date, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const stmt = db.prepare(`
     INSERT INTO treatments (batch_id, name, cost, treatment_date, notes)
     VALUES (?, ?, ?, ?, ?)

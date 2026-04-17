@@ -29,10 +29,6 @@ const getBirdSaleById = (id) => {
 const createBirdSale = (data) => {
   const { batch_id, number_sold, price_per_bird, sale_date, buyer_name, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const totalRevenue = (number_sold || 0) * (price_per_bird || 0);
   const stmt = db.prepare(`
     INSERT INTO bird_sales (batch_id, number_sold, price_per_bird, total_revenue, sale_date, buyer_name, notes)

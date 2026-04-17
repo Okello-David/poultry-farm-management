@@ -33,10 +33,6 @@ const getFeedById = (id) => {
 const createFeed = (data) => {
   const { batch_id, feed_type, quantity_kg, cost, feed_date, supplier, notes } = data;
   
-  if (!batch_id) {
-    throw new Error('Batch not selected');
-  }
-  
   const stmt = db.prepare(`
     INSERT INTO feed (batch_id, feed_type, quantity_kg, cost, feed_date, supplier, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?)

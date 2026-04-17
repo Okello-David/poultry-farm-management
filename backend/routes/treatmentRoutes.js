@@ -16,7 +16,7 @@ router.get('/:id', (req, res, next) => {
   res.json(treatment);
 });
 
-router.post('/', requireBatch, (req, res, next) => {
+router.post('/', (req, res, next) => {
   const { name, cost, treatment_date, notes } = req.body;
   
   if (!name || name.trim() === '') {
