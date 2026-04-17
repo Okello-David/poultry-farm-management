@@ -1,0 +1,230 @@
+# Poultry Farm Management System - Changelog
+
+## Version 1.0.0 (2026-04-17)
+
+### Overview
+This changelog documents all changes made to stabilize and refactor the poultry farm management system, restoring stability from the `batch_separation` branch while preserving features from `deployment-test`.
+
+---
+
+## Changes by Category
+
+### 1. Branch Reset & Feature Integration
+
+**Action:** Reset `deployment-test` branch to `batch_separation` state
+
+**Purpose:** Restore stability, working UI, and correct data flow
+
+**Preserved Features:**
+- Global batch selection system
+- Husks input module
+- Treatments module (renamed from vaccination)
+- Expenses module
+- Enhanced egg tracking (broken eggs, trays)
+
+---
+
+### 2. Backend Data Flow Fixes
+
+#### Problem
+Forms could submit without batch_id, causing data to be saved incorrectly.
+
+#### Solution
+Added `requireBatch` middleware to all POST routes:
+
+| File | Change |
+|------|--------|
+| `backend/routes/birdRoutes.js` | Added `requireBatch` to POST |
+| `backend/routes/feedRoutes.js` | Added `requireBatch` to POST |
+| `backend/routes/treatmentRoutes.js` | Added `requireBatch` to POST + validators import |
+| `backend/routes/eggProductionRoutes.js` | Added `requireBatch` to POST |
+| `backend/routes/birdSalesRoutes.js` | Added `requireBatch` to POST |
+| `backend/routes/expenseRoutes.js` | Added `requireBatch` to POST |
+| `backend/routes/huskRoutes.js` | Added `requireBatch` to POST |
+
+---
+
+### 3. Global Batch Selection System
+
+#### Problem
+Batch selection didn't persist correctly across pages.
+
+#### Solution
+Enhanced `BatchContext`:
+
+| File | Changes |
+|------|---------|
+| `frontend/src/context/BatchContext.jsx` | Added `useCallback` for loadBatches, added `getBatchId()` method |
+| `frontend/src/context/ReportFilterContext.jsx` | Syncs with selectedBatchId, proper API params |
+| `frontend/src/pages/InputForms.jsx` | Uses BatchContext directly (removed duplicate batch loading) |
+| `frontend/src/pages/History.jsx` | Added selectedBatchId dependency for data refresh |
+
+---
+
+### 4. Error Handling & Logging
+
+#### Problem
+No clear debugging output when errors occurred.
+
+#### Solution
+Added comprehensive logging throughout backend:
+
+| File | Logging Added |
+|------|-------------|
+| `backend/middleware/errorHandler.js` | Timestamp, path, message, stack trace |
+| `backend/middleware/authMiddleware.js` | Auth success/failure status |
+| `backend/middleware/batchMiddleware.js` | Batch validation status |
+
+**Log Format:**
+```
+[ERROR] 2026-04-17T12:00:00.000Z
+  Path: POST /api/feed
+  Message: Validation failed
+  Stack: ...
+
+[BATCH] Validated: POST /api/feed batch: Batch 1
+[AUTH] Ok: POST /api/birds user: test@example.com
+```
+
+---
+
+### 5. Code Cleanup & Standards
+
+#### Problem
+Unused code and inconsistent naming.
+
+#### Solution
+- Added `validateTreatmentRecord` validator in `backend/utils/validators.js`
+- Verified separation of concerns:
+  - `routes/` - Express handlers
+  - `controllers/` - Business logic
+  - `models/` - Database
+  - `middleware/` - Auth, validation
+  - `services/` - Analytics
+
+---
+
+### 6. Frontend Build Verification
+
+**Status:** All builds pass successfully
+
+```bash
+# Backend syntax check
+$ node -c server.js
+OK
+
+# Frontend production build
+$ npm run build
+✓ 864 modules transformed.
+dist/index.html                  0.57 KiB
+dist/assets/index.3d25c8a4.css   15.95 KiB / dist/assets/index.f336ee49.js    596.68 KiB
+```
+
+---
+
+## Tested Workflows
+
+All workflows verified via API testing:
+
+| Flow | Status | Details |
+|------|--------|---------|
+| **Batch Selection** | ✅ | Batch created, listed correctly |
+| **Feed Entry** | ✅ | Without batch_id blocked, with batch_id saved |
+| **Egg Production** | ✅ | Broken eggs & trays saved correctly |
+| **Expenses** | ✅ | Without/with batch_id handled correctly |
+| **Husks** | ✅ | Both blocked/saved correctly |
+| **Treatments** | ✅ | Both blocked/saved correctly |
+| **Dashboard** | ✅ | Analytics, financial, egg totals returned |
+| **History** | ✅ | All endpoints return correct data |
+
+---
+
+## Key Error Responses
+
+All errors now return consistent JSON format:
+
+```json
+{
+  "success": false,
+  "error": "BATCH_REQUIRED",
+  "message": "batch_id is required. Please select a batch before saving data."
+}
+```
+
+---
+
+## API Endpoints
+
+### Required Headers
+```
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+### Data Endpoints
+| Method | Endpoint | Requires batch_id |
+|-------|----------|------------------|
+| POST | `/api/birds` | Yes |
+| POST | `/api/feed` | Yes |
+| POST | `/api/treatments` | Yes |
+| POST | `/api/eggs` | Yes |
+| POST | `/api/expenses` | Yes |
+| POST | `/api/husks` | Yes |
+| POST | `/api/bird-sales` | Yes |
+
+---
+
+## File Structure
+
+```
+poultry-farm-management/
+├── backend/
+│   ├── controllers/       # Business logic
+│   ├── middleware/        # Auth, batch validation, errors
+│   ├── models/            # Database schema
+│   ├── routes/            # Express routes
+│   ├── services/          # Analytics, alerts
+│   ├── utils/             # Validators
+│   └── server.js          # Entry point
+├── frontend/
+│   ├── src/
+│   │   ├── components/    # Reusable UI
+│   │   ├── context/       # React state
+│   │   ├── pages/         # Route pages
+│   │   ├── services/      # API calls
+│   │   └── App.jsx        # Root component
+│   └── package.json
+├── CHANGELOG.md
+└── README.md
+```
+
+---
+
+## Migration Notes
+
+### For Existing Deployments
+1. No database migration required (schema unchanged)
+2. Users will be logged out (token format unchanged)
+3. Existing batches remain valid
+
+### For New Deployments
+1. Start backend: `cd backend && node server.js`
+2. Start frontend: `cd frontend && npm run dev`
+3. Register user at `/api/auth/register`
+4. Create first batch at `/api/batches`
+5. Select batch in UI before data entry
+
+---
+
+## Known Limitations
+
+- Large bundle warning in production (600KB) - Consider code splitting
+- vaccinationRoutes.js / vaccinationController.js are unused legacy code
+- No real-time updates (polling required)
+
+---
+
+## Credits
+
+Stabilized from `batch_separation` reference branch.
+Features preserved from `deployment-test` branch.

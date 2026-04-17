@@ -183,11 +183,11 @@ function Reports() {
               <div className="breakdown">
                 <div className="breakdown-item">
                   <span>🥚 Egg Revenue</span>
-                  <span>formatCurrency(financial?.revenue?.eggs || 0)</span>
+                  <span>{formatCurrency(financial?.revenue?.eggs || 0)}</span>
                 </div>
                 <div className="breakdown-item">
                   <span>🐔 Bird Sales Revenue</span>
-                  <span>formatCurrency(financial?.revenue?.bird_sales || 0)</span>
+                  <span>{formatCurrency(financial?.revenue?.bird_sales || 0)}</span>
                 </div>
                 <div className="breakdown-item total">
                   <span>Total Revenue</span>
@@ -234,7 +234,7 @@ function Reports() {
                 {financial?.summary?.status === 'break_even' && '⚖️ BREAK EVEN'}
               </div>
               <div className="result-amount">
-                formatCurrency(Math.abs(financial?.summary?.profit || 0))
+                {formatCurrency(Math.abs(financial?.summary?.profit || 0))}
               </div>
               <div className="result-margin">
                 Profit Margin: {financial?.summary?.profit_margin || 0}%

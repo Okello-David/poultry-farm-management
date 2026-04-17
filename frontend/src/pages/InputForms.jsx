@@ -11,7 +11,6 @@ function InputForms() {
   const [message, setMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [batches, setBatches] = useState([]);
-  const [selectedBatch, setSelectedBatch] = useState('');
 
   const checkBatchSelected = (formName) => {
     if (!selectedBatchId) {
@@ -34,21 +33,7 @@ function InputForms() {
     loadBatches();
   }, [token]);
 
-  useEffect(() => {
-    if (selectedBatchId) {
-      setBirdForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setFeedForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setTreatmentForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setEggForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setSalesForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setHuskForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setExpenseForm(prev => ({ ...prev, batch_id: selectedBatchId }));
-      setSelectedBatch(selectedBatchId);
-    }
-  }, [selectedBatchId]);
-
   const [birdForm, setBirdForm] = useState({
-    batch_id: '',
     record_date: new Date().toISOString().split('T')[0],
     total_birds: '',
     birds_added: '',
@@ -58,7 +43,6 @@ function InputForms() {
   });
 
   const [feedForm, setFeedForm] = useState({
-    batch_id: '',
     feed_type: 'Layer Feed',
     quantity_kg: '',
     cost: '',
@@ -68,7 +52,6 @@ function InputForms() {
   });
 
   const [treatmentForm, setTreatmentForm] = useState({
-    batch_id: '',
     name: '',
     cost: '',
     treatment_date: new Date().toISOString().split('T')[0],
@@ -76,7 +59,6 @@ function InputForms() {
   });
 
   const [eggForm, setEggForm] = useState({
-    batch_id: '',
     eggs_collected: '',
     eggs_sold: '',
     broken_eggs: '',
@@ -88,7 +70,6 @@ function InputForms() {
   });
 
   const [salesForm, setSalesForm] = useState({
-    batch_id: '',
     number_sold: '',
     price_per_bird: '',
     sale_date: new Date().toISOString().split('T')[0],
@@ -97,7 +78,6 @@ function InputForms() {
   });
 
   const [huskForm, setHuskForm] = useState({
-    batch_id: '',
     quantity: '',
     cost: '',
     husks_date: new Date().toISOString().split('T')[0],
@@ -105,7 +85,6 @@ function InputForms() {
   });
 
   const [expenseForm, setExpenseForm] = useState({
-    batch_id: '',
     expense_type: 'electricity',
     description: '',
     amount: '',
@@ -164,7 +143,6 @@ function InputForms() {
       });
       showMessage('Bird record added successfully!');
       setBirdForm({ 
-        batch_id: '',
         record_date: new Date().toISOString().split('T')[0], 
         total_birds: '', 
         birds_added: '', 
@@ -195,7 +173,6 @@ function InputForms() {
       });
       showMessage('Feed record added successfully!');
       setFeedForm({ 
-        batch_id: '',
         feed_type: 'Layer Feed', 
         quantity_kg: '', 
         cost: '', 
@@ -224,7 +201,6 @@ function InputForms() {
       });
       showMessage('Treatment record added successfully!');
       setTreatmentForm({ 
-        batch_id: '',
         name: '', 
         cost: '', 
         treatment_date: new Date().toISOString().split('T')[0], 
@@ -256,7 +232,6 @@ function InputForms() {
       });
       showMessage('Egg production record added successfully!');
       setEggForm({ 
-        batch_id: '',
         eggs_collected: '', 
         eggs_sold: '', 
         broken_eggs: '', 
@@ -288,7 +263,6 @@ function InputForms() {
       });
       showMessage('Bird sale record added successfully!');
       setSalesForm({ 
-        batch_id: '',
         number_sold: '', 
         price_per_bird: '', 
         sale_date: new Date().toISOString().split('T')[0], 
@@ -316,7 +290,6 @@ function InputForms() {
       });
       showMessage('Husk record added successfully!');
       setHuskForm({ 
-        batch_id: '',
         quantity: '', 
         cost: '', 
         husks_date: new Date().toISOString().split('T')[0], 
@@ -343,7 +316,6 @@ function InputForms() {
       });
       showMessage('Expense record added successfully!');
       setExpenseForm({ 
-        batch_id: '',
         expense_type: 'electricity', 
         description: '', 
         amount: '', 

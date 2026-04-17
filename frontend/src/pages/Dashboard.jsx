@@ -179,11 +179,11 @@ function Dashboard() {
           <h2>Recent Egg Production Trend</h2>
           <div className="mini-chart">
             {recentEggs.map((egg, i) => {
-              const maxEggs = Math.max(...recentEggs.map(e => e.collected), 1);
-              const height = (egg.collected / maxEggs) * 100;
+              const maxEggs = Math.max(...recentEggs.map(e => e.eggs_collected), 1);
+              const height = (egg.eggs_collected / maxEggs) * 100;
               return (
                 <div key={i} className="chart-bar-wrapper">
-                  <div className="chart-bar-value">{egg.collected}</div>
+                  <div className="chart-bar-value">{egg.eggs_collected}</div>
                   <div className="chart-bar-container">
                     <div 
                       className="chart-bar-fill" 
