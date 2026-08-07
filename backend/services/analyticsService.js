@@ -71,35 +71,48 @@ function birdDays(batch, filters) {
   return { days, opening, closing, birdDays: ((opening + closing) / 2) * days };
 }
 
-/** Costs, revenue and profit for a scope. One grouped query per side. */
+/**
+ * Costs, revenue and profit for a scope. One grouped query per side.
+ *
+ * `by_kind` and `by_item` are arrays of rows, deliberately the same shape
+ * financialService.getSummary returns. They used to be keyed maps here and
+ * arrays there — two encodings of one concept, so the frontend needed two
+ * formatters for the same table and a category added in one place appeared in
+ * only one of them.
+ */
 function financials(filters, batch) {
   const costRows = repos.costs.totalsByKind(filters);
   const saleRows = repos.sales.totalsByItem(filters);
 
-  const costsByKind = {};
-  let totalCost = 0;
-  for (const row of costRows) {
-    costsByKind[row.kind] = row.amount;
-    totalCost += row.amount;
-  }
+  const totalCostFromRows = costRows.reduce((sum, row) => sum + row.amount, 0);
 
   // The birds themselves are a real cost of the flock. It previously had nowhere
   // to go, so per-flock profit was overstated by the largest single outlay.
   const acquisition = batch ? (batch.acquisition_cost || 0) : 0;
-  totalCost += acquisition;
+  const totalCost = totalCostFromRows + acquisition;
 
-  const revenueByItem = {};
-  let totalRevenue = 0;
-  let totalPaid = 0;
-  for (const row of saleRows) {
-    revenueByItem[row.item_type] = row.revenue;
-    totalRevenue += row.revenue;
-    totalPaid += row.paid;
-  }
+  const totalRevenue = saleRows.reduce((sum, row) => sum + row.revenue, 0);
+  const totalPaid = saleRows.reduce((sum, row) => sum + row.paid, 0);
 
   return {
-    costs: { by_kind: costsByKind, acquisition, total: totalCost },
-    revenue: { by_item: revenueByItem, total: totalRevenue },
+    costs: {
+      by_kind: costRows,
+      operating: totalCostFromRows,
+      acquisition,
+      total: totalCost
+    },
+    revenue: {
+      by_item: saleRows.map(row => ({
+        item_type: row.item_type,
+        revenue: row.revenue,
+        quantity: row.quantity,
+        records: row.records
+      })),
+      total: totalRevenue,
+      received: totalPaid,
+      outstanding: totalRevenue - totalPaid
+    },
+    // Kept at the top level too: recommendationService reads these directly.
     received: totalPaid,
     outstanding: totalRevenue - totalPaid,
     profit: metrics.profit(totalRevenue, totalCost),
@@ -143,7 +156,10 @@ function batchAnalytics(batchId, filters) {
     period: {
       start_date: filters.start_date || batch.start_date,
       end_date: state.asOf,
-      days: window.days
+      days: window.days,
+      // Exposed so the farm-level roll-up can sum bird-days across flocks
+      // without re-running every movement query.
+      bird_days: window.birdDays
     },
     flock: {
       current_birds: state.current,
@@ -209,22 +225,29 @@ function getAnalytics(filters) {
     .map(batch => batchAnalytics(batch.id, filters))
     .filter(Boolean);
 
+  // financials() only knows a flock's acquisition cost when given one batch, so
+  // at farm level it is summed across every flock and folded in here.
   const money = financials(filters, null);
   const acquisition = batches.reduce((sum, b) => sum + (b.acquisition_cost || 0), 0);
   money.costs.acquisition = acquisition;
-  money.costs.total += acquisition;
+  money.costs.total = money.costs.operating + acquisition;
   money.profit = metrics.profit(money.revenue.total, money.costs.total);
   money.profit_margin = metrics.profitMargin(money.revenue.total, money.costs.total);
 
   const eggs = repos.eggCollections.totals(filters);
   const saleable = (eggs.collected || 0) - (eggs.broken || 0);
+  const feedKg = repos.costs.feedKg(filters);
 
   const totals = perBatch.reduce((acc, b) => ({
     current_birds: acc.current_birds + b.flock.current_birds,
     initial_birds: acc.initial_birds + b.batch.initial_count,
     losses: acc.losses + b.flock.total_losses,
-    sick: acc.sick + b.flock.sick_count
-  }), { current_birds: 0, initial_birds: 0, losses: 0, sick: 0 });
+    sick: acc.sick + b.flock.sick_count,
+    // Bird-days are additive across flocks, which is what makes hen-day
+    // production and feed-per-bird meaningful at farm level rather than
+    // per-flock only.
+    bird_days: acc.bird_days + b.period.bird_days
+  }), { current_birds: 0, initial_birds: 0, losses: 0, sick: 0, bird_days: 0 });
 
   return {
     period: {
@@ -248,7 +271,14 @@ function getAnalytics(filters) {
       broken: eggs.broken || 0,
       saleable,
       breakage_rate: metrics.breakageRate(eggs.collected || 0, eggs.broken || 0),
-      eggs_per_bird: metrics.eggsPerBird(eggs.collected || 0, totals.current_birds)
+      hen_day_production: metrics.henDayProduction(eggs.collected || 0, totals.bird_days),
+      eggs_per_bird: metrics.eggsPerBird(eggs.collected || 0, totals.current_birds),
+      recording_days: eggs.records || 0
+    },
+    feed: {
+      total_kg: feedKg,
+      g_per_bird_day: metrics.feedPerBirdPerDay(feedKg, totals.bird_days),
+      kg_per_dozen: metrics.feedConversionPerDozen(feedKg, saleable)
     },
     financials: {
       ...money,

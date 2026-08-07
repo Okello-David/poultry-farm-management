@@ -3,8 +3,6 @@ const path = require('path');
 const fs = require('fs');
 const { runMigrations } = require('./migrations');
 
-const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'poultry_farm.db');
-
 let db = null;
 
 // Replaces sql.js, which was SQLite compiled to WebAssembly holding the entire
@@ -15,6 +13,11 @@ let db = null;
 // transactions exist, and foreign keys can actually be enforced. The
 // prepare().get/all/run surface is deliberately unchanged, so no call site moved.
 function openDatabase() {
+  // Resolved here rather than at module load so tests can point DB_PATH at a
+  // temp file after requiring this module. config.js already resolves the same
+  // value, so reading it there keeps one source instead of two.
+  const dbPath = require('../config').DB_PATH;
+
   const directory = path.dirname(dbPath);
   if (!fs.existsSync(directory)) {
     fs.mkdirSync(directory, { recursive: true });
@@ -43,6 +46,11 @@ function openDatabase() {
 // Kept async: server.js awaits it, and callers should not care that opening is
 // now synchronous.
 async function initDB() {
+  // Prepared statements belong to the connection that created them. Clearing on
+  // both open and close is what lets one process open more than one database in
+  // sequence — which the test suites do, and which silently returned results
+  // from the previous connection before.
+  statementCache.clear();
   db = openDatabase();
 
   const applied = runMigrations(db);
@@ -58,13 +66,21 @@ function closeDB() {
     db.close();
     db = null;
   }
+  statementCache.clear();
 }
 
-// better-sqlite3 rejects `undefined` as a bind value. Callers building optional
-// filters routinely produce it, so normalize once here rather than at every
-// call site.
+// better-sqlite3 rejects `undefined` and `true`/`false` as bind values — it
+// accepts only numbers, strings, bigints, buffers and null. Callers building
+// optional filters routinely produce `undefined`, and any checkbox in the UI
+// produces a boolean, so both are normalized once here rather than at every
+// call site. Without the boolean case, a `is_capital` checkbox is a guaranteed
+// 500.
 const normalizeParams = (params) =>
-  params.map(value => (value === undefined ? null : value));
+  params.map(value => {
+    if (value === undefined) return null;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    return value;
+  });
 
 // Errors are deliberately not swallowed. The original wrapper returned []/{}/0
 // on failure, which turned a misspelled column into a silent zero on the
@@ -141,6 +157,24 @@ const dbWrapper = {
   // the outer transaction via SAVEPOINT. sql.js could not do this at all, so
   // multi-step writes were never atomic.
   transaction: (fn) => db.transaction(fn),
+
+  // The same thing, but safe to call while the module is still loading.
+  //
+  // `transaction()` above dereferences the connection immediately, so a
+  // repository writing `createForUser: db.transaction(...)` at module scope
+  // crashed on `require` — the connection is null until initDB() runs. Every
+  // other repository method calls db.prepare inside a function body and is
+  // lazy by accident; this makes it lazy on purpose.
+  //
+  // Use this for any multi-step write defined at module scope.
+  lazyTransaction: (fn) => {
+    let wrapped = null;
+    return (...args) => {
+      if (!db) throw new Error('Database not initialised — call initDB() first');
+      if (!wrapped) wrapped = db.transaction(fn);
+      return wrapped(...args);
+    };
+  },
 
   pragma: (statement) => db.pragma(statement)
 };

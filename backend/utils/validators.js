@@ -195,6 +195,35 @@ const validateContact = (data, isUpdate = false) => collect(
   isWithinLength(data.notes, 'Notes', 500)
 );
 
+// The eight kinds cost_categories accepts. Duplicated from the schema CHECK on
+// purpose: the constraint is the guarantee, this is the readable error.
+const COST_KINDS = ['feed', 'treatment', 'bedding', 'labour',
+                    'utilities', 'transport', 'equipment', 'other'];
+
+const validateCostCategory = (data, isUpdate = false) => collect(
+  (!isUpdate || data.name !== undefined) && isNonEmptyText(data.name, 'Name'),
+  isWithinLength(data.name, 'Name', 100),
+  !isUpdate && isRequired(data.kind, 'Kind'),
+  isOneOf(data.kind, 'Kind', COST_KINDS)
+);
+
+const isPercentage = (value, fieldName) => {
+  if (value === undefined || value === null || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return `${fieldName} must be a number`;
+  if (number < 0 || number > 100) return `${fieldName} must be between 0 and 100`;
+  return null;
+};
+
+// Every field is optional — settings are patched one at a time from the UI.
+const validateSettings = (data) => collect(
+  isPositive(data.eggs_per_tray, 'Eggs per tray'),
+  isInteger(data.eggs_per_tray, 'Eggs per tray'),
+  isPercentage(data.mortality_threshold_pct, 'Mortality threshold'),
+  isPercentage(data.sick_threshold_pct, 'Sick bird threshold'),
+  isPercentage(data.production_drop_threshold_pct, 'Production drop threshold')
+);
+
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const validateUserRegistration = (data) => {
@@ -236,6 +265,8 @@ module.exports = {
   validateSale,
   validateCost,
   validateContact,
+  validateCostCategory,
+  validateSettings,
   validateUserRegistration,
   validateUserLogin
 };

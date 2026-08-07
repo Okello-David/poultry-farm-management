@@ -1,14 +1,13 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const db = require('../models/database');
+const repos = require('../repositories');
 const { JWT_SECRET, JWT_EXPIRES_IN, REGISTRATION_MODE } = require('../config');
 
 const registrationIsAllowed = () => {
   if (REGISTRATION_MODE === 'open') return true;
   if (REGISTRATION_MODE === 'closed') return false;
 
-  const existing = db.prepare('SELECT COUNT(*) as count FROM users').get();
-  return (existing.count || 0) === 0;
+  return repos.users.count() === 0;
 };
 
 const register = async (req, res, next) => {
@@ -22,19 +21,27 @@ const register = async (req, res, next) => {
 
     const { name, email, password } = req.body;
 
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-
-    if (existing) {
+    if (repos.users.findByEmail(email)) {
       return res.status(400).json({ success: false, message: 'Email already registered' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
+    const displayName = name || email.split('@')[0];
 
-    const result = db.prepare(
-      'INSERT INTO users (name, email, password) VALUES (?, ?, ?)'
-    ).run(name || email.split('@')[0], email, hashedPassword);
+    // Every record is scoped to a farm, so an account without one can read and
+    // write nothing — it 403s NO_FARM on every route. Registration therefore
+    // creates the farm too, and makes the registrant its owner.
+    //
+    // The default name matches migration 003's backfill exactly, so accounts
+    // created before and after the restructure are indistinguishable.
+    const { userId, farmId } = repos.users.createWithFarm({
+      name: displayName,
+      email,
+      passwordHash: hashedPassword,
+      farmName: req.body.farm_name || `${displayName}'s Farm`
+    });
 
-    const token = jwt.sign({ userId: result.lastInsertRowid, email }, JWT_SECRET, {
+    const token = jwt.sign({ userId, email }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN
     });
 
@@ -42,7 +49,8 @@ const register = async (req, res, next) => {
       success: true,
       message: 'User registered successfully',
       token,
-      user: { id: result.lastInsertRowid, name: name || email.split('@')[0], email }
+      user: { id: userId, name: displayName, email },
+      farm: { id: farmId, name: req.body.farm_name || `${displayName}'s Farm` }
     });
   } catch (error) {
     next(error);
@@ -57,7 +65,7 @@ const login = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Email and password required' });
     }
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const user = repos.users.findByEmail(email);
 
     // One message for both "no such user" and "wrong password". Distinguishing
     // them turns the login form into an oracle for which emails have accounts.

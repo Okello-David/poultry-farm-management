@@ -345,13 +345,42 @@ const farms = {
   // Creating a farm, its membership and its settings is three writes that must
   // all land or none — impossible before better-sqlite3, which is why the old
   // code had no multi-step writes at all.
-  createForUser: db.transaction((userId, name) => {
+  //
+  // lazyTransaction, not transaction: this is evaluated while the module is
+  // still loading, before initDB() has opened a connection.
+  createForUser: db.lazyTransaction((userId, name) => {
     const farmId = db.prepare('INSERT INTO farms (name) VALUES (?)').run(name).lastInsertRowid;
     db.prepare('INSERT INTO farm_members (farm_id, user_id, role) VALUES (?, ?, ?)')
       .run(farmId, userId, 'owner');
     db.prepare('INSERT INTO farm_settings (farm_id) VALUES (?)').run(farmId);
     return farmId;
   })
+};
+
+// --- Users ------------------------------------------------------------------
+
+const users = {
+  findByEmail: (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(email),
+
+  findById: (id) => db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(id),
+
+  // Registration is four writes, and a failure part-way through leaves an
+  // account that 403s NO_FARM on every request with no way to fix it through
+  // the UI. So the user and their farm are created together or not at all.
+  createWithFarm: db.lazyTransaction(({ name, email, passwordHash, farmName }) => {
+    const userId = db.prepare(
+      'INSERT INTO users (name, email, password) VALUES (?, ?, ?)'
+    ).run(name, email, passwordHash).lastInsertRowid;
+
+    const farmId = db.prepare('INSERT INTO farms (name) VALUES (?)').run(farmName).lastInsertRowid;
+    db.prepare('INSERT INTO farm_members (farm_id, user_id, role) VALUES (?, ?, ?)')
+      .run(farmId, userId, 'owner');
+    db.prepare('INSERT INTO farm_settings (farm_id) VALUES (?)').run(farmId);
+
+    return { userId, farmId };
+  }),
+
+  count: () => db.prepare('SELECT COUNT(*) as count FROM users').get().count
 };
 
 const alerts = {
@@ -390,5 +419,6 @@ module.exports = {
   contacts,
   settings,
   farms,
+  users,
   alerts
 };
