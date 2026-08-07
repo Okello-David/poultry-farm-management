@@ -10,6 +10,13 @@ services:
       - NODE_ENV=production
       - PORT=5000
       - DB_PATH=/app/data/poultry_farm.db
+      # No defaults on purpose: the server refuses to start if these are unset,
+      # which is what stops a deployment from silently running on a guessable
+      # signing key or an open CORS policy. Supply them via a .env file next to
+      # this compose file, or the deploy environment.
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set - generate with: openssl rand -base64 48}
+      - CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS must be set - e.g. https://farm.example.com}
+      - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
     volumes:
       - poultry-data:/app/data
     healthcheck:

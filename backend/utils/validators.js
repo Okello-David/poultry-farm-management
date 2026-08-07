@@ -1,207 +1,241 @@
-const ValidationError = require('../errors/ValidationError');
+// Validation rules, one definition per resource.
+//
+// The originals were spread between this file and hand-written blocks pasted
+// twice each into three route files. Those inline copies used `amount < 0` on
+// unparsed input, so `amount: "abc"` passed validation ("abc" < 0 is false) and
+// NaN reached the database.
 
 const isNonNegative = (value, fieldName) => {
   if (value === undefined || value === null) return null;
   const num = Number(value);
-  if (isNaN(num) || num < 0) {
-    return `${fieldName} must be a non-negative number`;
-  }
+  if (isNaN(num) || num < 0) return `${fieldName} must be a non-negative number`;
+  return null;
+};
+
+const isPositive = (value, fieldName) => {
+  if (value === undefined || value === null) return null;
+  const num = Number(value);
+  if (isNaN(num) || num <= 0) return `${fieldName} must be greater than zero`;
+  return null;
+};
+
+const isInteger = (value, fieldName) => {
+  if (value === undefined || value === null) return null;
+  if (!Number.isInteger(Number(value))) return `${fieldName} must be a whole number`;
   return null;
 };
 
 const isRequired = (value, fieldName) => {
-  if (value === undefined || value === null || value === '') {
-    return `${fieldName} is required`;
+  if (value === undefined || value === null || value === '') return `${fieldName} is required`;
+  return null;
+};
+
+const isNonEmptyText = (value, fieldName) => {
+  const required = isRequired(value, fieldName);
+  if (required) return required;
+  if (typeof value !== 'string' || value.trim() === '') return `${fieldName} cannot be blank`;
+  return null;
+};
+
+const MAX_TEXT = 2000;
+
+const isWithinLength = (value, fieldName, max = MAX_TEXT) => {
+  if (value === undefined || value === null) return null;
+  if (String(value).length > max) return `${fieldName} must be ${max} characters or fewer`;
+  return null;
+};
+
+const isOneOf = (value, fieldName, allowed) => {
+  if (value === undefined || value === null) return null;
+  if (!allowed.includes(value)) {
+    return `${fieldName} must be one of: ${allowed.join(', ')}`;
   }
   return null;
 };
 
-const validateBirdRecord = (data, isUpdate = false) => {
-  const errors = [];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-  if (!isUpdate) {
-    const dateError = isRequired(data.record_date, 'record_date');
-    if (dateError) errors.push(dateError);
+// Dates are stored as TEXT and filtered by lexical comparison, so a malformed
+// value does not error — it silently falls outside every date range and quietly
+// distorts reports. Previously any string was accepted, including "tomorrow".
+const isValidDate = (value, fieldName, { allowFuture = false } = {}) => {
+  if (value === undefined || value === null || value === '') return null;
+
+  if (!ISO_DATE.test(value)) return `${fieldName} must be a date in YYYY-MM-DD format`;
+
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (isNaN(parsed.getTime())) return `${fieldName} is not a real date`;
+  // Round-trip guard: catches values that parse but roll over, e.g. 2026-02-31.
+  if (parsed.toISOString().slice(0, 10) !== value) return `${fieldName} is not a real date`;
+
+  if (!allowFuture) {
+    const todayEnd = new Date();
+    todayEnd.setUTCHours(23, 59, 59, 999);
+    if (parsed > todayEnd) return `${fieldName} cannot be in the future`;
   }
 
-  const totalBirdsError = isNonNegative(data.total_birds, 'total_birds');
-  if (totalBirdsError) errors.push(totalBirdsError);
+  return null;
+};
 
-  const birdsAddedError = isNonNegative(data.birds_added, 'birds_added');
-  if (birdsAddedError) errors.push(birdsAddedError);
+const collect = (...results) => results.filter(Boolean);
 
-  const birdsDeadError = isNonNegative(data.birds_dead, 'birds_dead');
-  if (birdsDeadError) errors.push(birdsDeadError);
-
-  const birdsSickError = isNonNegative(data.birds_sick, 'birds_sick');
-  if (birdsSickError) errors.push(birdsSickError);
-
-  if (data.birds_dead !== undefined && data.total_birds !== undefined) {
-    if (Number(data.birds_dead) > Number(data.total_birds)) {
-      errors.push('Dead birds cannot exceed total birds');
-    }
+const checkDate = (value, fieldName, { required, allowFuture } = {}) => {
+  if (required) {
+    const missing = isRequired(value, fieldName);
+    if (missing) return missing;
   }
+  return isValidDate(value, fieldName, { allowFuture });
+};
 
-  if (data.birds_sick !== undefined && data.total_birds !== undefined) {
-    if (Number(data.birds_sick) > Number(data.total_birds)) {
-      errors.push('Sick birds cannot exceed total birds');
-    }
+// --- Resources ---------------------------------------------------------------
+
+const validateBatch = (data, isUpdate = false) => collect(
+  (!isUpdate || data.name !== undefined) && isNonEmptyText(data.name, 'Flock name'),
+  isWithinLength(data.name, 'Flock name', 100),
+  checkDate(data.start_date, 'Start date', { required: !isUpdate }),
+  checkDate(data.end_date, 'End date', { required: false }),
+  !isUpdate && isRequired(data.initial_count, 'Number of birds'),
+  isPositive(data.initial_count, 'Number of birds'),
+  isInteger(data.initial_count, 'Number of birds'),
+  isNonNegative(data.age_at_start_days, 'Age at arrival'),
+  isNonNegative(data.acquisition_cost, 'Cost of birds'),
+  isOneOf(data.status, 'Status', ['active', 'closed']),
+  isWithinLength(data.description, 'Description', 500),
+  isWithinLength(data.notes, 'Notes')
+);
+
+const validateBirdEvent = (data, isUpdate = false) => collect(
+  !isUpdate && isRequired(data.batch_id, 'Flock'),
+  checkDate(data.event_date, 'Date', { required: !isUpdate }),
+  (!isUpdate || data.event_type !== undefined) &&
+    isRequired(data.event_type, 'Event type'),
+  isOneOf(data.event_type, 'Event type', ['added', 'died', 'culled', 'lost']),
+  !isUpdate && isRequired(data.quantity, 'Number of birds'),
+  isPositive(data.quantity, 'Number of birds'),
+  isInteger(data.quantity, 'Number of birds'),
+  isWithinLength(data.cause, 'Cause', 200),
+  isWithinLength(data.notes, 'Notes')
+);
+
+const validateHealthObservation = (data, isUpdate = false) => collect(
+  !isUpdate && isRequired(data.batch_id, 'Flock'),
+  checkDate(data.observed_on, 'Date', { required: !isUpdate }),
+  isNonNegative(data.sick_count, 'Sick birds'),
+  isInteger(data.sick_count, 'Sick birds'),
+  isWithinLength(data.symptoms, 'Symptoms', 500),
+  isWithinLength(data.notes, 'Notes')
+);
+
+const validateEggCollection = (data, isUpdate = false) => {
+  const errors = collect(
+    !isUpdate && isRequired(data.batch_id, 'Flock'),
+    checkDate(data.collected_on, 'Date', { required: !isUpdate }),
+    !isUpdate && isRequired(data.eggs_collected, 'Eggs collected'),
+    isNonNegative(data.eggs_collected, 'Eggs collected'),
+    isInteger(data.eggs_collected, 'Eggs collected'),
+    isNonNegative(data.eggs_broken, 'Broken eggs'),
+    isInteger(data.eggs_broken, 'Broken eggs'),
+    isWithinLength(data.notes, 'Notes')
+  );
+
+  // Only checkable when both are present; the database CHECK enforces it against
+  // the merged row on partial updates.
+  if (data.eggs_collected !== undefined && data.eggs_broken !== undefined &&
+      Number(data.eggs_broken) > Number(data.eggs_collected)) {
+    errors.push('Broken eggs cannot exceed eggs collected');
   }
 
   return errors;
 };
 
-const validateFeedRecord = (data, isUpdate = false) => {
-  const errors = [];
+const validateSale = (data, isUpdate = false) => {
+  const errors = collect(
+    checkDate(data.sale_date, 'Date', { required: !isUpdate }),
+    (!isUpdate || data.item_type !== undefined) && isRequired(data.item_type, 'What was sold'),
+    isOneOf(data.item_type, 'What was sold', ['eggs', 'birds', 'manure', 'other']),
+    (!isUpdate || data.unit !== undefined) && isRequired(data.unit, 'Unit'),
+    isOneOf(data.unit, 'Unit', ['egg', 'tray', 'bird', 'kg']),
+    !isUpdate && isRequired(data.quantity, 'Quantity'),
+    isPositive(data.quantity, 'Quantity'),
+    !isUpdate && isRequired(data.unit_price, 'Price'),
+    isNonNegative(data.unit_price, 'Price'),
+    isNonNegative(data.amount_paid, 'Amount paid'),
+    isWithinLength(data.notes, 'Notes')
+  );
 
-  if (!isUpdate) {
-    const feedTypeError = isRequired(data.feed_type, 'feed_type');
-    if (feedTypeError) errors.push(feedTypeError);
-
-    const quantityError = isRequired(data.quantity_kg, 'quantity_kg');
-    if (quantityError) errors.push(quantityError);
-
-    const costError = isRequired(data.cost, 'cost');
-    if (costError) errors.push(costError);
-
-    const dateError = isRequired(data.feed_date, 'feed_date');
-    if (dateError) errors.push(dateError);
+  if (data.item_type === 'birds' && data.unit !== undefined && data.unit !== 'bird') {
+    errors.push('Bird sales must be measured in birds');
   }
-
-  const quantityError = isNonNegative(data.quantity_kg, 'quantity_kg');
-  if (quantityError) errors.push(quantityError);
-
-  const costError = isNonNegative(data.cost, 'cost');
-  if (costError) errors.push(costError);
-
-  return errors;
-};
-
-const validateVaccinationRecord = (data, isUpdate = false) => {
-  const errors = [];
-
-  if (!isUpdate) {
-    const vaccineNameError = isRequired(data.vaccine_name, 'vaccine_name');
-    if (vaccineNameError) errors.push(vaccineNameError);
-
-    const dateError = isRequired(data.vaccination_date, 'vaccination_date');
-    if (dateError) errors.push(dateError);
-  }
-
-  const costError = isNonNegative(data.cost, 'cost');
-  if (costError) errors.push(costError);
-
-  return errors;
-};
-
-const validateEggProductionRecord = (data, isUpdate = false) => {
-  const errors = [];
-
-  if (!isUpdate) {
-    const dateError = isRequired(data.production_date, 'production_date');
-    if (dateError) errors.push(dateError);
-  }
-
-  const collectedError = isNonNegative(data.eggs_collected, 'eggs_collected');
-  if (collectedError) errors.push(collectedError);
-
-  const soldError = isNonNegative(data.eggs_sold, 'eggs_sold');
-  if (soldError) errors.push(soldError);
-
-  const brokenError = isNonNegative(data.broken_eggs, 'broken_eggs');
-  if (brokenError) errors.push(brokenError);
-
-  const traysError = isNonNegative(data.trays_count, 'trays_count');
-  if (traysError) errors.push(traysError);
-
-  const priceError = isNonNegative(data.price_per_egg, 'price_per_egg');
-  if (priceError) errors.push(priceError);
-
-  if (data.eggs_collected !== undefined && data.eggs_sold !== undefined) {
-    if (Number(data.eggs_sold) > Number(data.eggs_collected)) {
-      errors.push('Eggs sold cannot exceed eggs collected');
-    }
-  }
-
-  if (data.eggs_collected !== undefined && data.broken_eggs !== undefined) {
-    if (Number(data.broken_eggs) > Number(data.eggs_collected)) {
-      errors.push('Broken eggs cannot exceed eggs collected');
-    }
+  if (data.item_type === 'eggs' && data.unit !== undefined &&
+      !['egg', 'tray'].includes(data.unit)) {
+    errors.push('Egg sales must be measured in eggs or trays');
   }
 
   return errors;
 };
 
-const validateBirdSaleRecord = (data, isUpdate = false) => {
-  const errors = [];
+const validateCost = (data, isUpdate = false) => collect(
+  checkDate(data.incurred_on, 'Date', { required: !isUpdate }),
+  !isUpdate && isRequired(data.category_id, 'Category'),
+  isInteger(data.category_id, 'Category'),
+  !isUpdate && isRequired(data.amount, 'Amount'),
+  isNonNegative(data.amount, 'Amount'),
+  isPositive(data.quantity, 'Quantity'),
+  isWithinLength(data.unit, 'Unit', 20),
+  isWithinLength(data.description, 'Description', 500),
+  isOneOf(data.is_capital, 'Capital purchase', [0, 1, true, false]),
+  isWithinLength(data.notes, 'Notes')
+);
 
-  if (!isUpdate) {
-    const numberSoldError = isRequired(data.number_sold, 'number_sold');
-    if (numberSoldError) errors.push(numberSoldError);
+const validateContact = (data, isUpdate = false) => collect(
+  (!isUpdate || data.name !== undefined) && isNonEmptyText(data.name, 'Name'),
+  isWithinLength(data.name, 'Name', 200),
+  isOneOf(data.kind, 'Type', ['supplier', 'buyer', 'both']),
+  isWithinLength(data.phone, 'Phone', 40),
+  isWithinLength(data.notes, 'Notes', 500)
+);
 
-    const priceError = isRequired(data.price_per_bird, 'price_per_bird');
-    if (priceError) errors.push(priceError);
-
-    const dateError = isRequired(data.sale_date, 'sale_date');
-    if (dateError) errors.push(dateError);
-  }
-
-  const numberSoldError = isNonNegative(data.number_sold, 'number_sold');
-  if (numberSoldError) errors.push(numberSoldError);
-
-  const priceError = isNonNegative(data.price_per_bird, 'price_per_bird');
-  if (priceError) errors.push(priceError);
-
-  return errors;
-};
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const validateUserRegistration = (data) => {
   const errors = [];
-
   const emailError = isRequired(data.email, 'Email');
   if (emailError) errors.push(emailError);
-  else if (!isValidEmail(data.email)) {
-    errors.push('Invalid email format');
-  }
+  else if (!isValidEmail(data.email)) errors.push('Invalid email format');
 
   const passwordError = isRequired(data.password, 'Password');
   if (passwordError) errors.push(passwordError);
-  else if (!isValidPassword(data.password)) {
-    errors.push('Password must be at least 6 characters');
+  else if (String(data.password).length < 8) {
+    errors.push('Password must be at least 8 characters');
   }
+
+  const nameError = isWithinLength(data.name, 'Name', 100);
+  if (nameError) errors.push(nameError);
 
   return errors;
 };
 
-const validateUserLogin = (data) => {
-  const errors = [];
-
-  const emailError = isRequired(data.email, 'Email');
-  if (emailError) errors.push(emailError);
-
-  const passwordError = isRequired(data.password, 'Password');
-  if (passwordError) errors.push(passwordError);
-
-  return errors;
-};
-
-const isValidEmail = (email) => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
-};
-
-const isValidPassword = (password) => {
-  return password && password.length >= 6;
-};
+const validateUserLogin = (data) => collect(
+  isRequired(data.email, 'Email'),
+  isRequired(data.password, 'Password')
+);
 
 module.exports = {
   isNonNegative,
+  isPositive,
+  isInteger,
   isRequired,
-  validateBirdRecord,
-  validateFeedRecord,
-  validateVaccinationRecord,
-  validateEggProductionRecord,
-  validateBirdSaleRecord,
+  isNonEmptyText,
+  isWithinLength,
+  isOneOf,
+  isValidDate,
+  validateBatch,
+  validateBirdEvent,
+  validateHealthObservation,
+  validateEggCollection,
+  validateSale,
+  validateCost,
+  validateContact,
   validateUserRegistration,
   validateUserLogin
 };

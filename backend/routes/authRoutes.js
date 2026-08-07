@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/authController');
 const validators = require('../utils/validators');
+const db = require('../models/database');
+const { authenticateToken } = require('../middleware/authMiddleware');
 
 router.post('/register', (req, res, next) => {
   const errors = validators.validateUserRegistration(req.body);
@@ -19,31 +21,16 @@ router.post('/login', (req, res, next) => {
   authController.login(req, res, next);
 });
 
-router.post('/validate', (req, res) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  
-  if (!token) {
-    return res.status(401).json({ valid: false, message: 'No token provided' });
+// Token verification lives in authenticateToken; this route only confirms the
+// user still exists, so a deleted account cannot keep using a valid token.
+router.post('/validate', authenticateToken, (req, res) => {
+  const dbUser = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(req.user.userId);
+
+  if (!dbUser) {
+    return res.status(401).json({ valid: false, message: 'User not found' });
   }
-  
-  const JWT_SECRET = process.env.JWT_SECRET || 'poultry-farm-secret-key';
-  const jwt = require('jsonwebtoken');
-  
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) {
-      return res.status(401).json({ valid: false, message: 'Invalid or expired token' });
-    }
-    
-    const db = require('../models/database');
-    const dbUser = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(user.userId);
-    
-    if (!dbUser) {
-      return res.status(401).json({ valid: false, message: 'User not found' });
-    }
-    
-    return res.json({ valid: true, user: dbUser });
-  });
+
+  res.json({ valid: true, user: dbUser });
 });
 
 module.exports = router;

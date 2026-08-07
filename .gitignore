@@ -1,23 +1,36 @@
-__pycache__/
-*.py[cod]
-*$py.class
-*.pyc
-*.pyo
-
-.env
-.venv
-env/
-venv/
-ENV/
-
+# Dependencies
 node_modules/
-*.log
-.DS_Store
 
-poultry-key.pem
-*_accessKeys.csv
-*.pem
-
-*.egg-info/
+# Build output
 dist/
 build/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Credentials — never commit these
+*.pem
+*_accessKeys.csv
+*.key
+
+# Database. Contains real user rows (bcrypt hashes) and farm financials, so it
+# must not live in version control. Back it up with backend/scripts/backup.js.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.db.*.tmp
+backend/backups/
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

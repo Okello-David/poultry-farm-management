@@ -339,6 +339,12 @@ npm start
 
 For EC2 deployment, see `EC2-DEPLOY.md`
 
+## Live Deployment
+
+**Production URL:** http://44.200.27.94
+
+See `DEPLOYMENT_LOG.md` for deployment history and details.
+
 ## License
 
 MIT License

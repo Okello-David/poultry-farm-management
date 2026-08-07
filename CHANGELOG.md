@@ -1,5 +1,48 @@
 # Poultry Farm Management System - Changelog
 
+## Version 1.1.0 (2026-04-17)
+
+### Deployment to Production (EC2)
+
+**Date:** 2026-04-17
+**Branch:** stable-deploy
+**Server:** 44.200.27.94 (AWS EC2)
+
+#### Changes Deployed
+
+| Component | Change |
+|-----------|--------|
+| Frontend | Built for production (Vite) |
+| Backend | Synced to EC2 with all modules |
+| Database | Preserved existing data |
+
+#### Deployment Steps Performed
+
+1. **Frontend Build**
+   ```bash
+   cd frontend && npm run build
+   ```
+   Output: dist/assets/index.{hash}.js (208KB), index.{hash}.css (14KB)
+
+2. **Backend Sync** (rsync)
+   - Copied all routes, controllers, middleware, services
+   - Preserved existing poultry_farm.db (production data)
+   - Reinstalled dependencies (npm install --production)
+
+3. **Services Restarted**
+   - Backend: `systemctl restart poultry-farm`
+   - Nginx: `systemctl restart nginx`
+
+#### Verified Services
+
+| Service | Status |
+|---------|--------|
+| Backend API | Running on port 5000 |
+| Nginx | Serving frontend on port 80 |
+| Database | Connected (poultry_farm.db) |
+
+---
+
 ## Version 1.0.0 (2026-04-17)
 
 ### Overview

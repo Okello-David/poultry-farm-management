@@ -1,376 +1,277 @@
-const db = require('../models/database');
+const metrics = require('../domain/metrics');
+const repos = require('../repositories');
 
-const calculateMortalityRate = (totalDead, totalBirds) => {
-  if (totalBirds <= 0) return 0;
-  return parseFloat(((totalDead / totalBirds) * 100).toFixed(2));
-};
+// Analytics over the event-ledger schema.
+//
+// Every rate here now has an honest denominator. The previous implementation
+// summed a per-record `total_birds` snapshot column and divided by it, so the
+// mortality rate fell as more days were recorded — the farmer's own diligence
+// made the farm look healthier.
 
-const calculateProductivityRate = (totalEggs, totalBirds) => {
-  if (totalBirds <= 0) return 0;
-  return parseFloat(((totalEggs / totalBirds) * 100).toFixed(2));
-};
+const todayISO = () => new Date().toISOString().slice(0, 10);
 
-const calculateSickPercentage = (totalSick, totalBirds) => {
-  if (totalBirds <= 0) return 0;
-  return parseFloat(((totalSick / totalBirds) * 100).toFixed(2));
-};
+/**
+ * Flock population and losses for one batch, as at a date.
+ * Losses come from bird_events; sales come from `sales`, because a bird sale is
+ * one commercial event and is recorded once, in the revenue table.
+ */
+function flockState(batch, filters) {
+  const asOf = filters.end_date || todayISO();
+  const scope = { farm_id: filters.farm_id, batch_id: batch.id, end_date: asOf };
 
-const calculateEggsPerBird = (totalEggs, totalBirds) => {
-  if (totalBirds <= 0) return 0;
-  return parseFloat((totalEggs / totalBirds).toFixed(2));
-};
+  const movements = repos.birdEvents.movementTotals(scope);
+  movements.sold = repos.sales.birdsSold(scope);
 
-const calculateFeedPerBird = (totalFeed, totalBirds) => {
-  if (totalBirds <= 0) return 0;
-  return parseFloat((totalFeed / totalBirds).toFixed(2));
-};
+  return {
+    asOf,
+    movements,
+    current: metrics.population(batch.initial_count, movements),
+    losses: metrics.totalLosses(movements),
+    mortalityRate: metrics.mortalityRate(batch.initial_count, movements),
+    ageWeeks: metrics.ageInWeeks(batch.start_date, asOf, batch.age_at_start_days)
+  };
+}
 
-const calculateFeedEggRatio = (totalFeed, totalEggs) => {
-  if (totalEggs <= 0) return 0;
-  return parseFloat((totalFeed / totalEggs).toFixed(3));
-};
+/**
+ * Bird-days over the reporting window — the correct denominator for hen-day
+ * production when the flock changes size mid-period.
+ *
+ * Approximated as the mean of the opening and closing population times the
+ * number of days. Exact day-by-day integration would need a row per day and is
+ * not worth it at this precision.
+ */
+function birdDays(batch, filters) {
+  const end = filters.end_date || todayISO();
+  const start = filters.start_date || batch.start_date;
 
-const calculateProfit = (revenue, expenses) => revenue - expenses;
+  const startState = repos.birdEvents.movementTotals({
+    farm_id: filters.farm_id, batch_id: batch.id, end_date: start
+  });
+  startState.sold = repos.sales.birdsSold({
+    farm_id: filters.farm_id, batch_id: batch.id, end_date: start
+  });
 
-const calculateProfitMargin = (profit, revenue) => {
-  if (revenue <= 0) return 0;
-  return parseFloat(((profit / revenue) * 100).toFixed(2));
-};
+  const endState = repos.birdEvents.movementTotals({
+    farm_id: filters.farm_id, batch_id: batch.id, end_date: end
+  });
+  endState.sold = repos.sales.birdsSold({
+    farm_id: filters.farm_id, batch_id: batch.id, end_date: end
+  });
 
-const buildDateConditions = (field, start_date, end_date) => {
-  const conditions = [];
-  if (start_date) conditions.push(`${field} >= "${start_date}"`);
-  if (end_date) conditions.push(`${field} <= "${end_date}"`);
-  return conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
-};
+  const opening = metrics.population(batch.initial_count, startState);
+  const closing = metrics.population(batch.initial_count, endState);
 
-const buildBatchConditions = (batch_id) => {
-  if (!batch_id) return '';
-  return `WHERE batch_id = ${batch_id}`;
-};
+  const days = Math.max(
+    1,
+    Math.floor(
+      (new Date(`${end}T00:00:00Z`) - new Date(`${start}T00:00:00Z`)) / 86400000
+    ) + 1
+  );
 
-const buildCombinedConditions = (batch_id, start_date, end_date, dateField) => {
-  const conditions = [];
-  if (batch_id) conditions.push(`batch_id = ${batch_id}`);
-  if (start_date) conditions.push(`${dateField} >= "${start_date}"`);
-  if (end_date) conditions.push(`${dateField} <= "${end_date}"`);
-  return conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
-};
+  return { days, opening, closing, birdDays: ((opening + closing) / 2) * days };
+}
 
-const getAnalyticsData = (filters) => {
-  const { start_date, end_date, batch_id } = filters || {};
-  
-  const birdsWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'record_date');
-  const eggsWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'production_date');
-  const feedWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'feed_date');
-  const huskWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'husks_date');
-  const treatmentWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'treatment_date');
-  const expenseWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'expense_date');
-  const salesWhereStr = buildCombinedConditions(batch_id, start_date, end_date, 'sale_date');
-  
-  const totalBirds = db.prepare(
-    `SELECT COALESCE(SUM(total_birds), 0) as total, COALESCE(SUM(birds_added), 0) as added, COALESCE(SUM(birds_dead), 0) as dead, COALESCE(SUM(birds_sick), 0) as sick, COUNT(*) as records FROM birds ${birdsWhereStr}`
-  ).get();
-  
-  const latestBird = db.prepare(
-    `SELECT total_birds, birds_sick FROM birds ${birdsWhereStr} ORDER BY record_date DESC LIMIT 1`
-  ).get() || { total_birds: 0, birds_sick: 0 };
-  
-  const totalEggs = db.prepare(
-    `SELECT COALESCE(SUM(eggs_collected), 0) as total_collected, COALESCE(SUM(eggs_sold), 0) as total_sold, COALESCE(SUM(broken_eggs), 0) as total_broken, COUNT(*) as records FROM egg_production ${eggsWhereStr}`
-  ).get();
-  totalEggs.total_trays = Math.floor((totalEggs.total_collected || 0) / 30);
-  totalEggs.extra_eggs = (totalEggs.total_collected || 0) % 30;
-  
-  const feedStats = db.prepare(
-    `SELECT COALESCE(SUM(quantity_kg), 0) as total_feed, COALESCE(SUM(cost), 0) as total_cost FROM feed ${feedWhereStr}`
-  ).get();
+/** Costs, revenue and profit for a scope. One grouped query per side. */
+function financials(filters, batch) {
+  const costRows = repos.costs.totalsByKind(filters);
+  const saleRows = repos.sales.totalsByItem(filters);
 
-  const huskStats = db.prepare(
-    `SELECT COALESCE(SUM(cost), 0) as total_cost FROM husks ${huskWhereStr}`
-  ).get();
-
-  const treatmentStats = db.prepare(
-    `SELECT COALESCE(SUM(cost), 0) as total_cost FROM treatments ${treatmentWhereStr}`
-  ).get();
-
-  const otherExpenseStats = db.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total_cost FROM expenses ${expenseWhereStr}`
-  ).get();
-
-  const salesStats = db.prepare(
-    `SELECT COALESCE(SUM(total_revenue), 0) as total_revenue, COALESCE(SUM(number_sold), 0) as total_sold FROM bird_sales ${salesWhereStr}`
-  ).get();
-
-  const totalExpenses = (feedStats.total_cost || 0) + (huskStats.total_cost || 0) + (treatmentStats.total_cost || 0) + (otherExpenseStats.total_cost || 0);
-  const totalRevenue = (totalEggs.total_sold * (totalEggs.total_collected > 0 ? totalEggs.total_revenue / totalEggs.total_sold : 0)) + (salesStats.total_revenue || 0);
-
-  const usableEggs = (totalEggs.total_collected || 0) - (totalEggs.total_broken || 0);
-  const brokenEggLoss = (totalEggs.total_broken || 0);
-
-  return { totalBirds, latestBird, totalEggs, feedStats, huskStats, treatmentStats, otherExpenseStats, salesStats, totalExpenses, usableEggs, brokenEggLoss, totalRevenue };
-};
-
-const getMortalityData = (filters) => {
-  const { start_date, end_date } = filters || {};
-  const whereStr = buildDateConditions('record_date', start_date, end_date);
-  
-  return db.prepare(
-    `SELECT COALESCE(SUM(birds_dead), 0) as total_dead, COALESCE(SUM(birds_added), 0) as total_added, COALESCE(SUM(total_birds), 0) as total_birds FROM birds ${whereStr}`
-  ).get();
-};
-
-const getProductivityData = (filters) => {
-  const { start_date, end_date } = filters || {};
-  const birdsWhereStr = buildDateConditions('record_date', start_date, end_date);
-  const eggsWhereStr = buildDateConditions('production_date', start_date, end_date);
-  
-  const birds = db.prepare(
-    `SELECT COALESCE(MAX(total_birds), 0) as total_birds FROM birds ${birdsWhereStr}`
-  ).get();
-  
-  const eggs = db.prepare(
-    `SELECT COALESCE(SUM(eggs_collected), 0) as total_collected FROM egg_production ${eggsWhereStr}`
-  ).get();
-
-  return { birds, eggs };
-};
-
-const getSickBirdsData = (filters) => {
-  const { start_date, end_date } = filters || {};
-  const whereStr = buildDateConditions('record_date', start_date, end_date);
-  
-  const stats = db.prepare(
-    `SELECT COALESCE(SUM(birds_sick), 0) as total_sick, COALESCE(SUM(total_birds), 0) as total_birds FROM birds ${whereStr}`
-  ).get();
-  
-  const latest = db.prepare(
-    `SELECT birds_sick, total_birds FROM birds ${whereStr} ORDER BY record_date DESC LIMIT 1`
-  ).get() || { birds_sick: 0, total_birds: 0 };
-
-  return { stats, latest };
-};
-
-const getAnalytics = (filters) => {
-  const { start_date, end_date, batch_id } = filters || {};
-  const { totalBirds, latestBird, totalEggs, feedStats, huskStats, treatmentStats, otherExpenseStats, salesStats, totalExpenses, usableEggs, brokenEggLoss, totalRevenue } = getAnalyticsData(filters);
-
-  const avgPricePerEgg = totalEggs.total_sold > 0 ? totalEggs.total_revenue / totalEggs.total_sold : 0;
-  const eggRevenue = totalEggs.total_sold * avgPricePerEgg;
-  const birdSalesRevenue = salesStats.total_revenue || 0;
-  const totalRevenueGenerated = eggRevenue + birdSalesRevenue;
-
-  const profit = calculateProfit(totalRevenueGenerated, totalExpenses);
-  const profitMargin = calculateProfitMargin(profit, totalRevenueGenerated);
-
-  const mortalityRate = calculateMortalityRate(totalBirds.dead, totalBirds.total);
-  const productivityRate = calculateProductivityRate(usableEggs, totalBirds.total);
-  const sickBirdPercentage = calculateSickPercentage(totalBirds.sick, totalBirds.total);
-  const currentSickPercentage = calculateSickPercentage(latestBird.birds_sick, latestBird.total_birds);
-  
-  let dailyProduction = null;
-  if (totalBirds.total > 0 && !start_date && !end_date) {
-    dailyProduction = parseFloat((usableEggs / totalBirds.total).toFixed(2));
+  const costsByKind = {};
+  let totalCost = 0;
+  for (const row of costRows) {
+    costsByKind[row.kind] = row.amount;
+    totalCost += row.amount;
   }
 
-  const eggsPerBird = calculateEggsPerBird(usableEggs, totalBirds.total);
-  const feedPerBird = calculateFeedPerBird(feedStats.total_feed, totalBirds.total);
-  const feedEggRatio = calculateFeedEggRatio(feedStats.total_feed, usableEggs);
+  // The birds themselves are a real cost of the flock. It previously had nowhere
+  // to go, so per-flock profit was overstated by the largest single outlay.
+  const acquisition = batch ? (batch.acquisition_cost || 0) : 0;
+  totalCost += acquisition;
 
-  const result = {
-    period: { start_date: start_date || 'all', end_date: end_date || 'all' },
-    batch_id: batch_id || null,
-    bird_statistics: {
-      total_birds_tracked: totalBirds.total,
-      total_added: totalBirds.added,
-      total_dead: totalBirds.dead,
-      total_sick: totalBirds.sick,
-      current_birds: latestBird.total_birds,
-      current_sick: latestBird.birds_sick,
-      records_count: totalBirds.records
+  const revenueByItem = {};
+  let totalRevenue = 0;
+  let totalPaid = 0;
+  for (const row of saleRows) {
+    revenueByItem[row.item_type] = row.revenue;
+    totalRevenue += row.revenue;
+    totalPaid += row.paid;
+  }
+
+  return {
+    costs: { by_kind: costsByKind, acquisition, total: totalCost },
+    revenue: { by_item: revenueByItem, total: totalRevenue },
+    received: totalPaid,
+    outstanding: totalRevenue - totalPaid,
+    profit: metrics.profit(totalRevenue, totalCost),
+    profit_margin: metrics.profitMargin(totalRevenue, totalCost)
+  };
+}
+
+/** Full analytics for a single flock. */
+function batchAnalytics(batchId, filters) {
+  const batch = repos.batches.getById(batchId, filters.farm_id);
+  if (!batch) return null;
+
+  const scope = { ...filters, batch_id: batch.id };
+  const state = flockState(batch, scope);
+  const window = birdDays(batch, scope);
+  const eggs = repos.eggCollections.totals(scope);
+  const money = financials(scope, batch);
+  const feedKg = repos.costs.feedKg(scope);
+  const health = repos.healthObservations.latest(scope);
+
+  const saleable = (eggs.collected || 0) - (eggs.broken || 0);
+
+  const standards = batch.breed_id ? repos.breeds.standardsFor(batch.breed_id) : [];
+  const expected = state.ageWeeks !== null
+    ? metrics.expectedForWeek(standards, state.ageWeeks)
+    : null;
+
+  const henDay = metrics.henDayProduction(eggs.collected || 0, window.birdDays);
+
+  return {
+    batch: {
+      id: batch.id,
+      name: batch.name,
+      breed: batch.breed_name,
+      bird_type: batch.bird_type,
+      status: batch.status,
+      start_date: batch.start_date,
+      initial_count: batch.initial_count,
+      age_weeks: state.ageWeeks
     },
-    egg_statistics: {
-      total_collected: totalEggs.total_collected,
-      total_sold: totalEggs.total_sold,
-      total_broken: totalEggs.total_broken,
-      total_trays: totalEggs.total_trays,
-      usable_eggs: usableEggs,
-      unsold: usableEggs - totalEggs.total_sold,
-      broken_egg_loss: brokenEggLoss,
-      records_count: totalEggs.records
+    period: {
+      start_date: filters.start_date || batch.start_date,
+      end_date: state.asOf,
+      days: window.days
     },
-    expense_statistics: {
-      feed_cost: feedStats.total_cost || 0,
-      husk_cost: huskStats.total_cost || 0,
-      treatment_cost: treatmentStats.total_cost || 0,
-      other_expense_cost: otherExpenseStats.total_cost || 0,
-      total_expenses: totalExpenses
+    flock: {
+      current_birds: state.current,
+      opening_birds: window.opening,
+      added: state.movements.added,
+      died: state.movements.died,
+      culled: state.movements.culled,
+      lost: state.movements.lost,
+      sold: state.movements.sold,
+      total_losses: state.losses,
+      mortality_rate: state.mortalityRate,
+      sick_count: health ? health.sick_count : 0,
+      sick_rate: metrics.sickRate(health ? health.sick_count : 0, state.current)
     },
-    revenue_statistics: {
-      egg_revenue: parseFloat(eggRevenue.toFixed(2)),
-      bird_sales_revenue: birdSalesRevenue,
-      total_revenue: parseFloat(totalRevenueGenerated.toFixed(2))
+    eggs: {
+      collected: eggs.collected || 0,
+      broken: eggs.broken || 0,
+      saleable,
+      breakage_rate: metrics.breakageRate(eggs.collected || 0, eggs.broken || 0),
+      hen_day_production: henDay,
+      eggs_per_bird: metrics.eggsPerBird(eggs.collected || 0, state.current),
+      recording_days: eggs.records || 0
     },
-    profit_analysis: {
-      profit: parseFloat(profit.toFixed(2)),
-      profit_margin: profitMargin,
-      profit_margin_formatted: profitMargin + '%'
+    feed: {
+      total_kg: feedKg,
+      g_per_bird_day: metrics.feedPerBirdPerDay(feedKg, window.birdDays),
+      kg_per_dozen: metrics.feedConversionPerDozen(feedKg, saleable)
     },
-    computed_metrics: {
-      mortality_rate: mortalityRate,
-      mortality_rate_formatted: mortalityRate + '%',
-      productivity_rate: productivityRate,
-      productivity_rate_formatted: productivityRate + '%',
-      sick_bird_percentage: sickBirdPercentage,
-      sick_bird_percentage_formatted: sickBirdPercentage + '%',
-      current_sick_percentage: currentSickPercentage,
-      current_sick_percentage_formatted: currentSickPercentage + '%'
+    financials: {
+      ...money,
+      cost_per_egg: metrics.costPerEgg(money.costs.total, saleable)
     },
-    efficiency_metrics: {
-      eggs_per_bird: eggsPerBird,
-      feed_per_bird_kg: feedPerBird,
-      average_daily_production: dailyProduction,
-      feed_egg_ratio: feedEggRatio
+    // Actual against what this breed should be doing at this age. A flat
+    // threshold judged a 12-week flock and an 80-week flock identically.
+    benchmark: expected ? {
+      week_of_age: state.ageWeeks,
+      expected_lay_rate_pct: expected.expected_lay_rate_pct,
+      actual_lay_rate_pct: henDay,
+      lay_performance_index: metrics.performanceIndex(henDay, expected.expected_lay_rate_pct),
+      expected_feed_g_per_bird_day: expected.expected_feed_g_per_bird_day,
+      expected_cumulative_mortality_pct: expected.expected_cumulative_mortality_pct,
+      mortality_vs_expected: expected.expected_cumulative_mortality_pct
+        ? metrics.round(state.mortalityRate - expected.expected_cumulative_mortality_pct)
+        : null
+    } : null
+  };
+}
+
+/** Analytics across every flock, or one when batch_id is supplied. */
+function getAnalytics(filters) {
+  if (filters.batch_id) {
+    const single = batchAnalytics(filters.batch_id, filters);
+    if (!single) {
+      const error = new Error('Batch not found');
+      error.statusCode = 404;
+      throw error;
     }
-  };
+    return single;
+  }
 
-  return result;
-};
+  const batches = repos.batches.getAll({ farm_id: filters.farm_id });
+  const perBatch = batches
+    .map(batch => batchAnalytics(batch.id, filters))
+    .filter(Boolean);
 
-const getMortality = (filters) => {
-  const stats = getMortalityData(filters);
-  const mortalityRate = calculateMortalityRate(stats.total_dead, stats.total_birds);
+  const money = financials(filters, null);
+  const acquisition = batches.reduce((sum, b) => sum + (b.acquisition_cost || 0), 0);
+  money.costs.acquisition = acquisition;
+  money.costs.total += acquisition;
+  money.profit = metrics.profit(money.revenue.total, money.costs.total);
+  money.profit_margin = metrics.profitMargin(money.revenue.total, money.costs.total);
 
-  return {
-    total_dead: stats.total_dead,
-    total_birds: stats.total_birds,
-    mortality_rate: mortalityRate,
-    mortality_rate_formatted: mortalityRate + '%'
-  };
-};
+  const eggs = repos.eggCollections.totals(filters);
+  const saleable = (eggs.collected || 0) - (eggs.broken || 0);
 
-const getProductivity = (filters) => {
-  const { totalEggs } = getAnalyticsData(filters);
-  const birdsWhereStr = buildDateConditions('record_date', filters?.start_date, filters?.end_date);
-  const birds = db.prepare(
-    `SELECT COALESCE(MAX(total_birds), 0) as total_birds FROM birds ${birdsWhereStr}`
-  ).get();
-
-  const usableEggs = (totalEggs.total_collected || 0) - (totalEggs.total_broken || 0);
-  const productivityRate = calculateProductivityRate(usableEggs, birds.total_birds);
-  const eggsPerBird = calculateEggsPerBird(usableEggs, birds.total_birds);
+  const totals = perBatch.reduce((acc, b) => ({
+    current_birds: acc.current_birds + b.flock.current_birds,
+    initial_birds: acc.initial_birds + b.batch.initial_count,
+    losses: acc.losses + b.flock.total_losses,
+    sick: acc.sick + b.flock.sick_count
+  }), { current_birds: 0, initial_birds: 0, losses: 0, sick: 0 });
 
   return {
-    total_birds: birds.total_birds,
-    total_eggs_collected: totalEggs.total_collected,
-    total_eggs_usable: usableEggs,
-    total_broken: totalEggs.total_broken,
-    productivity_rate: productivityRate,
-    productivity_rate_formatted: productivityRate + '%',
-    eggs_per_bird: eggsPerBird
-  };
-};
-
-const getSickBirds = (filters) => {
-  const { stats, latest } = getSickBirdsData(filters);
-  const sickPercentage = calculateSickPercentage(stats.total_sick, stats.total_birds);
-  const currentPercentage = calculateSickPercentage(latest.birds_sick, latest.total_birds);
-
-  return {
-    total_sick: stats.total_sick,
-    total_birds: stats.total_birds,
-    sick_percentage: sickPercentage,
-    sick_percentage_formatted: sickPercentage + '%',
-    current_sick: latest.birds_sick,
-    current_birds: latest.total_birds,
-    current_sick_percentage: currentPercentage,
-    current_sick_percentage_formatted: currentPercentage + '%'
-  };
-};
-
-const getBatchAnalytics = (batch_id) => {
-  const filters = { batch_id };
-  const analytics = getAnalytics(filters);
-  
-  const batchInfo = db.prepare('SELECT * FROM batches WHERE id = ?').get(batch_id);
-  
-  return {
-    batch_id,
-    batch_name: batchInfo?.name || 'Unknown',
-    ...analytics
-  };
-};
-
-const getAllBatchesAnalytics = () => {
-  const batches = db.prepare('SELECT id, name FROM batches ORDER BY created_at DESC').all();
-  
-  const batchAnalytics = batches.map(batch => {
-    const filters = { batch_id: batch.id };
-    const { totalBirds, totalEggs, feedStats, huskStats, treatmentStats, otherExpenseStats, salesStats, totalExpenses, usableEggs } = getAnalyticsData(filters);
-    
-    const avgPricePerEgg = totalEggs.total_sold > 0 ? totalEggs.total_revenue / totalEggs.total_sold : 0;
-    const eggRevenue = totalEggs.total_sold * avgPricePerEgg;
-    const birdSalesRevenue = salesStats.total_revenue || 0;
-    const totalRevenueGenerated = eggRevenue + birdSalesRevenue;
-    const profit = calculateProfit(totalRevenueGenerated, totalExpenses);
-    const mortalityRate = calculateMortalityRate(totalBirds.dead, totalBirds.total);
-    const eggsPerBird = calculateEggsPerBird(usableEggs, totalBirds.total);
-    
-    return {
-      batch_id: batch.id,
-      batch_name: batch.name,
-      current_birds: totalBirds.total,
-      total_dead: totalBirds.dead,
-      total_eggs: usableEggs,
-      total_revenue: parseFloat(totalRevenueGenerated.toFixed(2)),
-      total_expenses: totalExpenses,
-      profit: parseFloat(profit.toFixed(2)),
-      mortality_rate: mortalityRate,
-      eggs_per_bird: eggsPerBird
-    };
-  });
-  
-  const overallStats = batchAnalytics.reduce((acc, batch) => ({
-    total_birds: acc.total_birds + batch.current_birds,
-    total_dead: acc.total_dead + batch.total_dead,
-    total_eggs: acc.total_eggs + batch.total_eggs,
-    total_revenue: acc.total_revenue + batch.total_revenue,
-    total_expenses: acc.total_expenses + batch.total_expenses,
-    total_profit: acc.total_profit + batch.profit
-  }), { total_birds: 0, total_dead: 0, total_eggs: 0, total_revenue: 0, total_expenses: 0, total_profit: 0 });
-  
-  const overallMortalityRate = overallStats.total_birds > 0 ? calculateMortalityRate(overallStats.total_dead, overallStats.total_birds) : 0;
-  const overallEggsPerBird = overallStats.total_birds > 0 ? calculateEggsPerBird(overallStats.total_eggs, overallStats.total_birds) : 0;
-  
-  return {
-    batches: batchAnalytics,
-    overall: {
+    period: {
+      start_date: filters.start_date || 'all',
+      end_date: filters.end_date || todayISO()
+    },
+    flock: {
+      active_batches: batches.filter(b => b.status === 'active').length,
       total_batches: batches.length,
-      total_birds: overallStats.total_birds,
-      total_dead: overallStats.total_dead,
-      total_eggs: overallStats.total_eggs,
-      total_revenue: parseFloat(overallStats.total_revenue.toFixed(2)),
-      total_expenses: overallStats.total_expenses,
-      total_profit: parseFloat(overallStats.total_profit.toFixed(2)),
-      mortality_rate: overallMortalityRate,
-      eggs_per_bird: overallEggsPerBird
-    }
+      current_birds: totals.current_birds,
+      initial_birds: totals.initial_birds,
+      total_losses: totals.losses,
+      mortality_rate: metrics.round(
+        metrics.safeDivide(totals.losses, totals.initial_birds) * 100
+      ),
+      sick_count: totals.sick,
+      sick_rate: metrics.sickRate(totals.sick, totals.current_birds)
+    },
+    eggs: {
+      collected: eggs.collected || 0,
+      broken: eggs.broken || 0,
+      saleable,
+      breakage_rate: metrics.breakageRate(eggs.collected || 0, eggs.broken || 0),
+      eggs_per_bird: metrics.eggsPerBird(eggs.collected || 0, totals.current_birds)
+    },
+    financials: {
+      ...money,
+      cost_per_egg: metrics.costPerEgg(money.costs.total, saleable)
+    },
+    batches: perBatch.map(b => ({
+      batch_id: b.batch.id,
+      batch_name: b.batch.name,
+      status: b.batch.status,
+      age_weeks: b.batch.age_weeks,
+      current_birds: b.flock.current_birds,
+      mortality_rate: b.flock.mortality_rate,
+      hen_day_production: b.eggs.hen_day_production,
+      lay_performance_index: b.benchmark ? b.benchmark.lay_performance_index : null,
+      profit: b.financials.profit
+    }))
   };
-};
+}
 
 module.exports = {
-  calculateMortalityRate,
-  calculateProductivityRate,
-  calculateSickPercentage,
-  calculateEggsPerBird,
-  calculateFeedPerBird,
-  calculateFeedEggRatio,
-  calculateProfit,
-  calculateProfitMargin,
   getAnalytics,
-  getMortality,
-  getProductivity,
-  getSickBirds,
-  getBatchAnalytics,
-  getAllBatchesAnalytics
+  batchAnalytics,
+  flockState,
+  birdDays,
+  financials
 };

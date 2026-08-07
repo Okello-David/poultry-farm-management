@@ -68,3 +68,49 @@ sudo tail -f /var/log/nginx/error.log
 ## Notes
 - The database file (poultry_farm.db) will persist in the backend folder
 - To update the application, rebuild the frontend locally and re-upload the files
+
+---
+
+## Updating an Existing Deployment
+
+When you've already deployed and want to update with new changes:
+
+### Step 1: Build Frontend (Local)
+```bash
+cd frontend && npm run build
+```
+
+### Step 2: Sync to EC2
+```bash
+# Sync backend (exclude node_modules - reinstall on server)
+rsync -av --exclude='node_modules' --exclude='.git' \
+  -e "ssh -i your-key.pem" \
+  ./backend/ ec2-user@<EC2-IP>:/opt/poultry-farm/backend/
+
+# Sync frontend dist
+rsync -av --exclude='.git' \
+  -e "ssh -i your-key.pem" \
+  ./frontend/dist/ ec2-user@<EC2-IP>:/opt/poultry-farm/frontend/
+```
+
+### Step 3: Reinstall & Restart (Remote)
+```bash
+# SSH into EC2
+ssh -i your-key.pem ec2-user@<EC2-IP>
+
+# Install new dependencies
+cd /opt/poultry-farm/backend && npm install --production
+
+# Restart services
+sudo systemctl restart poultry-farm
+sudo systemctl restart nginx
+```
+
+### Quick One-Liner
+```bash
+# From local machine - full deploy in one command
+ssh -i your-key.pem ec2-user@<EC2-IP> "
+  cd /opt/poultry-farm/backend && npm install --production &&
+  sudo systemctl restart poultry-farm &&
+  sudo systemctl restart nginx
+"

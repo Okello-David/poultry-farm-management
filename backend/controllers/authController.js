@@ -1,35 +1,42 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../models/database');
+const { JWT_SECRET, JWT_EXPIRES_IN, REGISTRATION_MODE } = require('../config');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'poultry-farm-secret-key';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+const registrationIsAllowed = () => {
+  if (REGISTRATION_MODE === 'open') return true;
+  if (REGISTRATION_MODE === 'closed') return false;
+
+  const existing = db.prepare('SELECT COUNT(*) as count FROM users').get();
+  return (existing.count || 0) === 0;
+};
 
 const register = async (req, res, next) => {
   try {
+    if (!registrationIsAllowed()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Registration is closed. Ask the farm owner to create an account for you.'
+      });
+    }
+
     const { name, email, password } = req.body;
 
-    console.log('[REGISTER] Request body:', { name, email, password: password ? '[PROVIDED]' : undefined });
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
 
-    const checkResult = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email);
-    
-    if (checkResult && checkResult.email) {
+    if (existing) {
       return res.status(400).json({ success: false, message: 'Email already registered' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    console.log('[REGISTER] Password hashed successfully, length:', hashedPassword.length);
 
     const result = db.prepare(
       'INSERT INTO users (name, email, password) VALUES (?, ?, ?)'
     ).run(name || email.split('@')[0], email, hashedPassword);
 
-    console.log('[REGISTER] User inserted, id:', result.lastInsertRowid);
-
     const token = jwt.sign({ userId: result.lastInsertRowid, email }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN
     });
-    console.log('[REGISTER] Success: User', result.lastInsertRowid, 'registered with email', email);
 
     res.status(201).json({
       success: true,
@@ -46,34 +53,32 @@ const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    console.log('[LOGIN] Request body:', { email, password: password ? '[PROVIDED]' : undefined });
-
     if (!email || !password) {
       return res.status(400).json({ success: false, message: 'Email and password required' });
     }
 
     const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    console.log('[LOGIN] Fetched user:', user ? { id: user.id, email: user.email, hasPassword: !!user.password } : 'User not found');
 
-    if (!user) {
-      return res.status(401).json({ success: false, message: 'User not found' });
-    }
+    // One message for both "no such user" and "wrong password". Distinguishing
+    // them turns the login form into an oracle for which emails have accounts.
+    const INVALID_CREDENTIALS = { success: false, message: 'Incorrect email or password' };
 
-    if (!user.password) {
-      return res.status(401).json({ success: false, message: 'User not found' });
+    if (!user || !user.password) {
+      // Spend comparable time to the success path so response timing does not
+      // reveal whether the account exists.
+      await bcrypt.compare(password, '$2a$10$invalidsaltinvalidsaltinvalidsaltinvalidsaltinvalidsalt.');
+      return res.status(401).json(INVALID_CREDENTIALS);
     }
 
     const isValidPassword = await bcrypt.compare(password, user.password);
-    console.log('[LOGIN] Password comparison result:', isValidPassword);
 
     if (!isValidPassword) {
-      return res.status(401).json({ success: false, message: 'Incorrect password' });
+      return res.status(401).json(INVALID_CREDENTIALS);
     }
 
     const token = jwt.sign({ userId: user.id, email: user.email }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN
     });
-    console.log('[LOGIN] Success: User', user.id, 'authenticated, token generated');
 
     res.json({
       success: true,
@@ -82,7 +87,6 @@ const login = async (req, res, next) => {
       user: { id: user.id, name: user.name || email.split('@')[0], email: user.email }
     });
   } catch (error) {
-    console.error('[LOGIN] Error:', error.message);
     next(error);
   }
 };
