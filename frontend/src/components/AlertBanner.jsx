@@ -1,84 +1,97 @@
 import { useState, useEffect } from 'react';
 import { alertsService } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+
+// Alerts carry a type and a message from the server; the human-readable heading
+// belongs to the client, which is the only side that knows how the app words
+// things.
+const ALERT_TITLES = {
+  mortality: 'Losses above your threshold',
+  sick: 'Sick birds in the flock',
+  underproduction: 'Laying below the breed standard',
+  production_drop: 'Egg collection is falling'
+};
+
+// Five minutes, not thirty seconds. Each poll re-evaluates every active flock
+// server-side, and alerts are deduplicated per day, so polling harder buys
+// nothing and costs a full analytics pass per open tab.
+const POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+const SEVERITY = {
+  critical: { background: '#dc2626', border: '#b91c1c', icon: '⚠️' },
+  warning: { background: '#ea580c', border: '#c2410c', icon: '⚡' },
+  info: { background: '#2563eb', border: '#1d4ed8', icon: 'ℹ️' }
+};
 
 const AlertBanner = () => {
-  const [alerts, setAlerts] = useState({ alerts: [], hasAlerts: false });
-  const [isVisible, setIsVisible] = useState(true);
+  const [alerts, setAlerts] = useState([]);
+  const { token } = useAuth();
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) return;
-    
+    if (!token) {
+      setAlerts([]);
+      return;
+    }
+
     fetchAlerts();
-    const interval = setInterval(fetchAlerts, 30000);
+    const interval = setInterval(fetchAlerts, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, []);
+  }, [token]);
 
   const fetchAlerts = async () => {
     try {
-      const data = await alertsService.getAll();
-      setAlerts(data);
+      const data = await alertsService.list();
+      setAlerts(data.alerts || []);
     } catch (error) {
       console.error('Failed to fetch alerts:', error);
     }
   };
 
-  const dismissAlert = (index) => {
-    const newAlerts = [...alerts.alerts];
-    newAlerts.splice(index, 1);
-    setAlerts({
-      ...alerts,
-      alerts: newAlerts,
-      hasAlerts: newAlerts.length > 0
-    });
-  };
-
-  const getSeverityStyles = (severity) => {
-    if (severity === 'critical') {
-      return {
-        background: '#dc2626',
-        border: '#b91c1c',
-        icon: '⚠️'
-      };
+  // Acknowledgement is recorded server-side. Dismissing used to only splice
+  // local state, so the same alert reappeared on the next poll — the alerts
+  // table exists precisely so a dismissal sticks.
+  const dismissAlert = async (id) => {
+    setAlerts(current => current.filter(alert => alert.id !== id));
+    try {
+      await alertsService.acknowledge(id);
+    } catch (error) {
+      console.error('Failed to acknowledge alert:', error);
+      fetchAlerts();
     }
-    return {
-      background: '#ea580c',
-      border: '#c2410c',
-      icon: '⚡'
-    };
   };
 
-  if (!alerts.hasAlerts || !isVisible) {
-    return null;
-  }
+  if (alerts.length === 0) return null;
 
   return (
     <div style={styles.container}>
-      {alerts.alerts.map((alert, index) => {
-        const styles = getSeverityStyles(alert.severity);
+      {alerts.map(alert => {
+        const severity = SEVERITY[alert.severity] || SEVERITY.warning;
         return (
           <div
-            key={`${alert.type}-${index}`}
+            key={alert.id}
             style={{
               ...styles.alert,
-              background: styles.background,
-              borderLeft: `5px solid ${styles.border}`
+              background: severity.background,
+              borderLeft: `5px solid ${severity.border}`
             }}
           >
             <div style={styles.alertContent}>
-              <span style={styles.icon}>{styles.icon}</span>
+              <span style={styles.icon}>{severity.icon}</span>
               <div style={styles.textContent}>
-                <strong style={styles.title}>{alert.title}</strong>
+                <strong style={styles.title}>
+                  {ALERT_TITLES[alert.alert_type] || alert.alert_type}
+                </strong>
                 <span style={styles.message}>{alert.message}</span>
-                {alert.value && (
+                {alert.value != null && alert.threshold != null && (
                   <span style={styles.value}>
                     Current: {alert.value}% | Threshold: {alert.threshold}%
                   </span>
                 )}
               </div>
               <button
-                onClick={() => dismissAlert(index)}
+                onClick={() => dismissAlert(alert.id)}
                 style={styles.dismissBtn}
+                title="Dismiss this alert"
               >
                 ✕
               </button>
@@ -92,19 +105,13 @@ const AlertBanner = () => {
 
 const styles = {
   container: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 9999,
-    padding: '10px',
-    background: '#1a1a1a'
+    padding: '10px 0',
+    marginBottom: '0.5rem'
   },
   alert: {
     borderRadius: '4px',
     marginBottom: '8px',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-    animation: 'slideIn 0.3s ease-out'
+    boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
   },
   alertContent: {
     display: 'flex',
@@ -143,8 +150,7 @@ const styles = {
     fontSize: '18px',
     cursor: 'pointer',
     padding: '4px 8px',
-    opacity: 0.7,
-    transition: 'opacity 0.2s'
+    opacity: 0.7
   }
 };
 

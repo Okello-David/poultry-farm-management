@@ -7,25 +7,36 @@ import InputForms from './pages/InputForms';
 import Reports from './pages/Reports';
 import Recommendations from './pages/Recommendations';
 import Login from './pages/Login';
+import AlertBanner from './components/AlertBanner';
 import './styles/index.css';
 
 function BatchSelector() {
   const { batches, selectedBatchId, selectBatch, loading } = useBatch();
 
-  if (loading || batches.length === 0) {
-    return null;
+  if (loading) return null;
+
+  // A farm with no flocks still needs to be told so, rather than seeing no
+  // selector at all while every form asks it to pick one.
+  if (batches.length === 0) {
+    return (
+      <div className="batch-selector">
+        <label>No flocks yet</label>
+      </div>
+    );
   }
 
   return (
     <div className="batch-selector">
-      <label>Select Batch:</label>
-      <select 
-        value={selectedBatchId || ''} 
+      <label>Select Flock:</label>
+      <select
+        value={selectedBatchId || ''}
         onChange={(e) => selectBatch(e.target.value || null)}
       >
-        <option value="">-- Select --</option>
+        <option value="">All flocks</option>
         {batches.map(batch => (
-          <option key={batch.id} value={batch.id}>{batch.name}</option>
+          <option key={batch.id} value={batch.id}>
+            {batch.name}{batch.status === 'closed' ? ' (closed)' : ''}
+          </option>
         ))}
       </select>
     </div>
@@ -99,6 +110,7 @@ function AppContent() {
     <>
       <Navigation sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
       <main className={`main-content ${sidebarOpen ? 'sidebar-open' : ''}`}>
+        <AlertBanner />
         <Route exact path="/" component={Dashboard} />
         <Route path="/input" component={InputForms} />
         <Route path="/reports" component={Reports} />

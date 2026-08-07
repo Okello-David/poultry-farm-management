@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { analyticsService, financialService, eggService, birdSalesService, huskService } from '../services/api';
+import { analyticsService, financialService, eggService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
 import { formatCurrency, formatDate } from '../utils/format';
 
+// The grouped totals arrive as arrays of rows so a new category needs no
+// frontend change. These pull one row out by name.
+const byKind = (rows, kind) => (rows || []).find(row => row.kind === kind)?.amount || 0;
+const byItem = (rows, itemType) => (rows || []).find(row => row.item_type === itemType) || {};
+const byCategory = (rows, name) => (rows || []).find(row => row.name === name) || {};
+
 function Dashboard() {
-  const { selectedBatchId, getSelectedBatch } = useBatch();
+  const { selectedBatchId, getSelectedBatch, scope, settings } = useBatch();
   const [analytics, setAnalytics] = useState(null);
   const [financial, setFinancial] = useState(null);
   const [recentEggs, setRecentEggs] = useState([]);
-  const [huskTotals, setHuskTotals] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -20,18 +25,18 @@ function Dashboard() {
     try {
       setLoading(true);
       setError(null);
-      
-      const [analyticsData, financialData, eggsData, huskTotalsData] = await Promise.all([
-        analyticsService.getAll(),
-        financialService.getProfitLoss(),
-        eggService.getAll({}),
-        huskService.getTotals({})
+
+      // Two calls where there used to be four: the consolidated responses
+      // already carry everything the old sub-routes returned.
+      const [analyticsData, financialData, series] = await Promise.all([
+        analyticsService.get(scope),
+        financialService.get(scope),
+        eggService.series({ ...scope, limit: 7 })
       ]);
-      
+
       setAnalytics(analyticsData);
       setFinancial(financialData);
-      setRecentEggs(eggsData.slice(0, 7));
-      setHuskTotals(huskTotalsData);
+      setRecentEggs(series);
     } catch (err) {
       setError('Failed to load dashboard data. Make sure the backend is running.');
       console.error('Dashboard error:', err);
@@ -59,27 +64,46 @@ function Dashboard() {
   }
 
   const selectedBatch = getSelectedBatch();
-  const stats = analytics?.bird_statistics || {};
-  const metrics = analytics?.computed_metrics || {};
-  const efficiency = analytics?.efficiency_metrics || {};
-  const eggs = analytics?.egg_statistics || {};
-  const revenue = analytics?.revenue_statistics || {};
-  const profit = analytics?.profit_analysis || {};
+  const flock = analytics?.flock || {};
+  const eggs = analytics?.eggs || {};
+  const feed = analytics?.feed || {};
+  const money = financial?.summary || {};
+  const revenue = financial?.revenue || {};
+  const costs = financial?.costs || {};
+  const benchmark = analytics?.benchmark;
+
+  const eggsPerTray = settings.eggs_per_tray || 30;
+  const collected = eggs.collected || 0;
+  // Trays are presentation, computed from the setting. They used to be stored
+  // columns, so three numbers could disagree about one fact.
+  const trays = Math.floor(collected / eggsPerTray);
+  const extraEggs = collected % eggsPerTray;
+
+  const mortalityThreshold = settings.mortality_threshold_pct ?? 5;
+  const sickThreshold = settings.sick_threshold_pct ?? 5;
+  const mortalityRate = flock.mortality_rate || 0;
+  const sickRate = flock.sick_rate || 0;
+  const profit = money.profit || 0;
+
+  const eggsSold = byItem(revenue.by_item, 'eggs');
+  const bedding = byCategory(costs.by_category, 'Bedding / Husks');
 
   return (
     <div>
-      {selectedBatch && (
-        <div className="batch-indicator">
-          <span className="batch-indicator-label">Currently viewing:</span>
-          <span className="batch-indicator-badge">{selectedBatch.name}</span>
-        </div>
-      )}
-      {!selectedBatch && (
-        <div className="batch-indicator batch-indicator-warning">
-          <span className="batch-indicator-label">Viewing:</span>
-          <span className="batch-indicator-badge">All Batches</span>
-        </div>
-      )}
+      <div className={`batch-indicator ${selectedBatch ? '' : 'batch-indicator-warning'}`}>
+        <span className="batch-indicator-label">
+          {selectedBatch ? 'Currently viewing:' : 'Viewing:'}
+        </span>
+        <span className="batch-indicator-badge">
+          {selectedBatch ? selectedBatch.name : 'All Flocks'}
+        </span>
+        {selectedBatch && analytics?.batch?.age_weeks != null && (
+          <span className="batch-indicator-label">
+            {analytics.batch.age_weeks} weeks old
+          </span>
+        )}
+      </div>
+
       <div className="page-header">
         <h1>Dashboard</h1>
         <p>Overview of your poultry farm operations</p>
@@ -88,88 +112,99 @@ function Dashboard() {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon">🐔</div>
-          <h3>Total Birds</h3>
-          <div className="stat-value">{stats.current_birds || 0}</div>
+          <h3>Birds</h3>
+          <div className="stat-value">{flock.current_birds || 0}</div>
           <div className="stat-detail">
-            Sick: {stats.current_sick || 0} | Dead: {stats.total_dead || 0}
+            Started with {flock.initial_birds ?? analytics?.batch?.initial_count ?? 0} |
+            Sick: {flock.sick_count || 0}
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-icon">🥚</div>
           <h3>Eggs Collected</h3>
-          <div className="stat-value">{eggs.total_collected || 0}</div>
+          <div className="stat-value">{collected}</div>
           <div className="stat-detail">
-            Sold: {eggs.total_sold || 0} | Broken: {eggs.total_broken || 0} | {eggs.total_trays || 0} trays {eggs.extra_eggs || 0} eggs
+            {trays} trays {extraEggs} eggs | Sold: {eggsSold.quantity || 0} | Broken: {eggs.broken || 0}
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-icon">📊</div>
-          <h3>Productivity</h3>
-          <div className="stat-value">{metrics.productivity_rate || 0}%</div>
+          <h3>Laying Rate</h3>
+          <div className="stat-value">{eggs.hen_day_production || 0}%</div>
           <div className="stat-detail">
-            {efficiency.eggs_per_bird || 0} eggs/bird
+            {benchmark
+              ? `${benchmark.expected_lay_rate_pct}% expected at week ${benchmark.week_of_age}`
+              : `${eggs.eggs_per_bird || 0} eggs per bird`}
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-icon">⚠️</div>
-          <h3>Mortality Rate</h3>
-          <div className={`stat-value ${(metrics.mortality_rate || 0) > 5 ? 'warning' : ''}`}>
-            {metrics.mortality_rate || 0}%
+          <h3>Losses</h3>
+          <div className={`stat-value ${mortalityRate > mortalityThreshold ? 'warning' : ''}`}>
+            {mortalityRate}%
           </div>
           <div className="stat-detail">
-            {(metrics.mortality_rate || 0) > 5 ? 'Above threshold' : 'Normal'}
+            {flock.total_losses || 0} birds died, culled or lost
           </div>
         </div>
 
         <div className="stat-card highlight-revenue">
           <div className="stat-icon">💰</div>
           <h3>Revenue</h3>
-          <div className="stat-value">{formatCurrency(financial?.total_revenue || 0)}</div>
+          <div className="stat-value">{formatCurrency(revenue.total || 0)}</div>
           <div className="stat-detail">
-            Eggs: {formatCurrency(financial?.breakdown?.revenue?.eggs || 0)} | Birds: {formatCurrency(financial?.breakdown?.revenue?.bird_sales || 0)}
+            Eggs: {formatCurrency(eggsSold.revenue || 0)} |
+            Birds: {formatCurrency(byItem(revenue.by_item, 'birds').revenue || 0)}
           </div>
         </div>
 
         <div className="stat-card highlight-expense">
           <div className="stat-icon">📤</div>
-          <h3>Expenses</h3>
-          <div className="stat-value">{formatCurrency(financial?.total_expenses || 0)}</div>
+          <h3>Costs</h3>
+          <div className="stat-value">{formatCurrency(costs.total || 0)}</div>
           <div className="stat-detail">
-            Feed: {formatCurrency(financial?.breakdown?.expenses?.feed || 0)} | Treatments: {formatCurrency(financial?.breakdown?.expenses?.treatments || 0)} | Husks: {formatCurrency(financial?.breakdown?.expenses?.husks || 0)}
+            Feed: {formatCurrency(byKind(costs.by_kind, 'feed'))} |
+            Treatment: {formatCurrency(byKind(costs.by_kind, 'treatment'))} |
+            Birds: {formatCurrency(costs.acquisition || 0)}
           </div>
         </div>
 
+        {/* Sales on credit used to be booked as cash, so this figure was always
+            the full revenue and the farm looked better off than it was. */}
         <div className="stat-card">
-          <div className="stat-icon">🌬️</div>
-          <h3>Husks Input</h3>
-          <div className="stat-value">{huskTotals?.total_quantity || 0} kg</div>
+          <div className="stat-icon">🧾</div>
+          <h3>Money Owed to You</h3>
+          <div className={`stat-value ${(revenue.outstanding || 0) > 0 ? 'warning' : ''}`}>
+            {formatCurrency(revenue.outstanding || 0)}
+          </div>
           <div className="stat-detail">
-            Cost: {formatCurrency(huskTotals?.total_cost || 0)}
+            Received: {formatCurrency(revenue.received || 0)}
           </div>
         </div>
 
-        <div className={`stat-card ${(financial?.profit_loss || 0) >= 0 ? 'highlight-profit' : 'highlight-loss'}`}>
-          <div className="stat-icon">{(financial?.profit_loss || 0) >= 0 ? '📈' : '📉'}</div>
+        <div className={`stat-card ${profit >= 0 ? 'highlight-profit' : 'highlight-loss'}`}>
+          <div className="stat-icon">{profit >= 0 ? '📈' : '📉'}</div>
           <h3>Net Profit/Loss</h3>
           <div className="stat-value">
-            {(financial?.profit_loss || 0) >= 0 ? '+' : ''}{formatCurrency(financial?.profit_loss || 0)}
+            {profit >= 0 ? '+' : ''}{formatCurrency(profit)}
           </div>
           <div className="stat-detail">
-            Margin: {financial?.profit_margin || 0}%
+            Margin: {money.profit_margin || 0}% | Cost per egg:{' '}
+            {formatCurrency(analytics?.financials?.cost_per_egg || 0)}
           </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-icon">🏥</div>
-          <h3>Sick Bird %</h3>
-          <div className={`stat-value ${(metrics.sick_bird_percentage || 0) > 5 ? 'warning' : ''}`}>
-            {metrics.sick_bird_percentage || 0}%
+          <h3>Sick Birds</h3>
+          <div className={`stat-value ${sickRate > sickThreshold ? 'warning' : ''}`}>
+            {sickRate}%
           </div>
           <div className="stat-detail">
-            Current: {metrics.current_sick_percentage || 0}%
+            {flock.sick_count || 0} birds at the last check
           </div>
         </div>
       </div>
@@ -185,14 +220,9 @@ function Dashboard() {
                 <div key={i} className="chart-bar-wrapper">
                   <div className="chart-bar-value">{egg.eggs_collected}</div>
                   <div className="chart-bar-container">
-                    <div 
-                      className="chart-bar-fill" 
-                      style={{ height: `${height}%` }}
-                    ></div>
+                    <div className="chart-bar-fill" style={{ height: `${height}%` }}></div>
                   </div>
-                  <div className="chart-bar-label">
-                    {formatDate(egg.production_date)}
-                  </div>
+                  <div className="chart-bar-label">{formatDate(egg.collected_on)}</div>
                 </div>
               );
             })}
@@ -201,26 +231,58 @@ function Dashboard() {
       )}
 
       <div className="section">
-        <h2>Efficiency Metrics</h2>
+        <h2>Efficiency</h2>
         <div className="metrics-grid">
           <div className="metric-card">
-            <span className="metric-label">Feed per Bird</span>
-            <span className="metric-value">{efficiency.feed_per_bird_kg || 0} kg</span>
+            <span className="metric-label">Feed per Bird per Day</span>
+            <span className="metric-value">{feed.g_per_bird_day || 0} g</span>
           </div>
           <div className="metric-card">
-            <span className="metric-label">Feed-Egg Ratio</span>
-            <span className="metric-value">{efficiency.feed_egg_ratio || 0}</span>
+            <span className="metric-label">Feed per Dozen Eggs</span>
+            <span className="metric-value">{feed.kg_per_dozen || 0} kg</span>
           </div>
           <div className="metric-card">
-            <span className="metric-label">Total Added</span>
-            <span className="metric-value">{stats.total_added || 0}</span>
+            <span className="metric-label">Eggs per Bird</span>
+            <span className="metric-value">{eggs.eggs_per_bird || 0}</span>
           </div>
           <div className="metric-card">
-            <span className="metric-label">Records</span>
-            <span className="metric-value">{stats.records_count || 0}</span>
+            <span className="metric-label">Breakage</span>
+            <span className="metric-value">{eggs.breakage_rate || 0}%</span>
           </div>
         </div>
       </div>
+
+      {/* Only meaningful for one flock: the standard is per breed and age. */}
+      {benchmark && (
+        <div className="section">
+          <h2>Against the {analytics.batch.breed || 'breed'} standard</h2>
+          <div className="metrics-grid">
+            <div className="metric-card">
+              <span className="metric-label">Age</span>
+              <span className="metric-value">{benchmark.week_of_age} weeks</span>
+            </div>
+            <div className="metric-card">
+              <span className="metric-label">Laying vs Expected</span>
+              <span className="metric-value">
+                {benchmark.actual_lay_rate_pct}% of {benchmark.expected_lay_rate_pct}%
+              </span>
+            </div>
+            <div className="metric-card">
+              <span className="metric-label">Performance Index</span>
+              <span className={`metric-value ${benchmark.lay_performance_index < 90 ? 'warning' : ''}`}>
+                {benchmark.lay_performance_index ?? '-'}
+              </span>
+            </div>
+            <div className="metric-card">
+              <span className="metric-label">Losses vs Expected</span>
+              <span className="metric-value">
+                {benchmark.mortality_vs_expected > 0 ? '+' : ''}
+                {benchmark.mortality_vs_expected ?? '-'} pts
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
