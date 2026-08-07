@@ -14,7 +14,9 @@ const CONSTRAINT_RESPONSES = {
   SQLITE_CONSTRAINT_FOREIGNKEY: [400, 'That flock, category or contact does not exist.'],
   SQLITE_CONSTRAINT_CHECK: [400, 'One of the values is outside the allowed range.'],
   SQLITE_CONSTRAINT_NOTNULL: [400, 'A required field is missing.'],
-  SQLITE_CONSTRAINT_TRIGGER: [400, 'That change is not allowed.']
+  // SQLite reports an ON DELETE RESTRICT violation as _TRIGGER, not _FOREIGNKEY.
+  // It means the row is still referenced — a conflict, not a malformed request.
+  SQLITE_CONSTRAINT_TRIGGER: [409, 'That record is still used by other records.']
 };
 
 const constraintResponse = (err) => {
