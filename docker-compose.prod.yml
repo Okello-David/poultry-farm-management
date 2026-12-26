@@ -2,7 +2,13 @@ version: '3.8'
 
 services:
   backend:
-    image: myapp/backend:latest
+    # Built from this repo rather than pulled: the tag names a local image, and
+    # without a build section `up` tries to pull it from a registry that has
+    # never had it.
+    image: poultry-farm/backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "5000:5000"
@@ -14,8 +20,12 @@ services:
       # which is what stops a deployment from silently running on a guessable
       # signing key or an open CORS policy. Supply them via a .env file next to
       # this compose file, or the deploy environment.
-      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set - generate with: openssl rand -base64 48}
-      - CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS must be set - e.g. https://farm.example.com}
+      #
+      # Quoted because the failure messages contain ": ", which YAML would
+      # otherwise read as a key/value map rather than a string — that parsed as
+      # a schema error and took the whole file down with it.
+      - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set - generate with: openssl rand -base64 48}"
+      - "CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS must be set - e.g. https://farm.example.com}"
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-7d}
     volumes:
       - poultry-data:/app/data
@@ -29,7 +39,10 @@ services:
       - poultry-network
 
   frontend:
-    image: myapp/frontend:latest
+    image: poultry-farm/frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "80:80"

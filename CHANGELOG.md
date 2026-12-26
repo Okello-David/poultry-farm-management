@@ -1,6 +1,106 @@
 # Poultry Farm Management System - Changelog
 
-## Version 1.1.0 (2026-04-17)
+## Unreleased — branch `db-restructure`
+
+The database and the API were rebuilt around flocks and farms. Records from before the restructure
+are migrated, not discarded, but the API surface and the schema both changed shape.
+
+### Database restructure
+
+- **Farms replace per-user ownership.** `farms` + `farm_members` with roles
+  (`owner`/`manager`/`worker`/`viewer`). Per-user ownership could not express an owner and a worker
+  sharing one farm's data. Registration now creates the user *and* their farm together, because an
+  account with no farm can read and write nothing.
+- **Fourteen tables replace the old eight.** `feed`, `treatments`, `husks` and `expenses` collapsed
+  into one `costs` table with a category; `bird_sales` and egg sales became one `sales` table;
+  `birds` split into an append-only `bird_events` ledger and point-in-time `health_observations`.
+- **Derived values are no longer stored.** `total_birds`, `trays_count` and `extra_eggs` are gone.
+  Flock size is computed from the starting count and the movement ledger — the old stored snapshot
+  was summed across rows, so the mortality denominator grew with every day the farmer logged and the
+  mortality rate *fell* the more carefully they worked. `sales.total` is a generated column enforced
+  by SQLite.
+- **Flocks gained `start_date`, `initial_count` and `age_at_start_days`**, which is what makes flock
+  age and an honest mortality rate computable at all.
+- **Reference data is seeded**: cost categories, five breeds common in Ugandan smallholdings, and
+  their performance curves by week of age, so a flock is judged against its breed at its age rather
+  than a flat constant.
+- **Thresholds moved into `farm_settings`.** They were hardcoded constants in two services with
+  divergent values.
+- **Alerts are stored and acknowledgeable.** They used to be recomputed on every poll and never
+  stored, so dismissing one un-dismissed it thirty seconds later.
+- **Constraints are real**: foreign keys enforced, `ON DELETE RESTRICT` on flock children, CHECKs on
+  dates, counts and enums, and UNIQUE constraints that make double-entry impossible.
+- Forward-only migration runner: each migration is atomic and recorded in `schema_migrations`, run
+  automatically by `initDB()` before the server listens.
+
+### API
+
+- **Nine near-identical route files became one CRUD factory** (`routes/createCrudRouter.js`) plus
+  per-resource config. A fix applied to one of the nine used to be silently absent from the other
+  eight.
+- **Reporting consolidated.** `/analytics/mortality`, `/analytics/productivity`, `/financial/revenue`,
+  `/financial/profit-loss`, `/recommendations/text` and the `*/summary/totals` routes are **removed**;
+  `/analytics`, `/financial`, `/recommendations` and `/alerts` return everything they did, computed
+  once per request.
+- **Tenancy is enforced in one place.** `buildFilter` throws when a farm is not supplied, so a
+  forgotten filter is a crash rather than a silent cross-farm leak. Three filter copies had been
+  interpolating request values straight into SQL; four applied one table's date column to another.
+- Validation centralised in `utils/validators.js`. The old inline copies compared unparsed input, so
+  `amount: "abc"` passed and NaN reached the database.
+- Rate limiting on auth (10 per 15 min) and the rest of the API (1000 per 15 min); login no longer
+  distinguishes "no such user" from "wrong password".
+- `REGISTRATION_MODE` (`first-user-only` by default) replaces unrestricted sign-up.
+- 184 tests added across schema, migrations, farm isolation, metrics and HTTP.
+
+### Frontend
+
+- Pointed at the consolidated API; one generic `resource()` client replaced eight hand-written ones
+  that each called a `getTotals` endpoint that no longer existed.
+- `BatchContext` is the single source of truth for the selected flock; services no longer read
+  `localStorage` themselves.
+- **Fixed the first-run dead end.** A farm with no flocks was shown a static "No flocks yet" label
+  and told on every form to "select a flock above" — pointing at a control that did not exist, in a
+  sidebar that is off-screen on mobile, while the only way to create a flock was the eighth tab of
+  Input Forms with nothing linking to it. The empty state is now an actionable "Create your first
+  flock" prompt in the sidebar and on the Dashboard, deep-linking to the Flocks tab; the warning is
+  suppressed on that tab; and a newly created flock is selected automatically instead of leaving the
+  same warning up. (`App.jsx`, `pages/InputForms.jsx`, `pages/Dashboard.jsx`,
+  `context/BatchContext.jsx`, `styles/index.css`)
+
+### Build
+
+The container build was broken on both sides. `better-sqlite3@12` declares
+`engines: 20.x || 22.x || …` and has no musl prebuild, so on `node:18-alpine` npm fell through to
+compiling from source and Alpine had no toolchain to do it with — neither image could install its
+dependencies at all.
+
+- `backend/Dockerfile.dev` → `node:20-alpine` plus `python3 make g++`.
+- `backend/Dockerfile` (production) → a two-stage build: the toolchain and the native compile live
+  in a `deps` stage, and the runtime stage copies `node_modules` so no compilers ship in the
+  production image.
+- `docker-compose.prod.yml` named `myapp/backend:latest` and `myapp/frontend:latest` with no
+  `build:` section, so `up` tried to *pull* images that had never been published anywhere. Both
+  services now build from this repo, tagged `poultry-farm/*`.
+- The same file could not be parsed once its variables were supplied: the `JWT_SECRET` guard's
+  failure message contains `": "`, which YAML read as a map instead of a string. Quoted. The guards
+  that refuse to start production without `JWT_SECRET` and `CORS_ORIGINS` now actually work.
+- `make prod` builds (`up -d --build`) rather than starting whatever image happens to be lying
+  around.
+
+### Documentation
+
+- `README.md`, `docs/API.md`, `docs/DEVELOPER.md` and `docs/USER_GUIDE.md` rewritten against the
+  current code. They described the pre-restructure application: endpoints that now 404, a schema
+  that no longer exists, a "default login" of `admin@poultry.com / admin123` that was never in this
+  database, and `sql.js` as the database layer.
+- Dead production references removed. The EC2 deployment below is decommissioned.
+
+---
+
+## Version 1.1.0 (2026-04-17) — historical
+
+> **Decommissioned.** This deployment is no longer running and the host below is not live. Kept as
+> a record of what was deployed at the time.
 
 ### Deployment to Production (EC2)
 

@@ -16,7 +16,7 @@ dev:
 	docker compose -f $(COMPOSE_FILE) up -d
 
 prod:
-	docker compose -f $(COMPOSE_PROD_FILE) up -d
+	docker compose -f $(COMPOSE_PROD_FILE) up -d --build
 
 build:
 	docker compose -f $(COMPOSE_FILE) build

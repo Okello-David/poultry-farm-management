@@ -10,17 +10,22 @@ import Login from './pages/Login';
 import AlertBanner from './components/AlertBanner';
 import './styles/index.css';
 
-function BatchSelector() {
+function BatchSelector({ onNavigate }) {
   const { batches, selectedBatchId, selectBatch, loading } = useBatch();
 
   if (loading) return null;
 
-  // A farm with no flocks still needs to be told so, rather than seeing no
-  // selector at all while every form asks it to pick one.
+  // A farm with no flocks needs to be told so *and* told where to make one.
+  // This was a bare label, so a new account read "select a flock above" on
+  // every form with nothing to select and no route to the form that creates
+  // one — which is buried in the last tab of Input Forms.
   if (batches.length === 0) {
     return (
       <div className="batch-selector">
         <label>No flocks yet</label>
+        <Link to="/input?tab=batch" className="batch-selector-cta" onClick={onNavigate}>
+          Create your first flock
+        </Link>
       </div>
     );
   }
@@ -61,7 +66,7 @@ function Navigation({ sidebarOpen, setSidebarOpen }) {
       <nav className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="nav-header">
           <h2>🐔 Kayunga</h2>
-          <BatchSelector />
+          <BatchSelector onNavigate={() => setSidebarOpen(false)} />
         </div>
         <ul className="nav-links">
           {links.map(link => (

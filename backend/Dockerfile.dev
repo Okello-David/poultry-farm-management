@@ -1,6 +1,12 @@
-FROM node:18-alpine
+# better-sqlite3 12.x declares `engines: 20.x || 22.x || ...` — node 18 fails the
+# install outright.
+FROM node:20-alpine
 
 WORKDIR /app
+
+# No musl prebuild exists for better-sqlite3, so it compiles from source here and
+# needs a toolchain. Alpine ships none by default.
+RUN apk add --no-cache python3 make g++
 
 COPY package*.json ./
 RUN npm ci --legacy-peer-deps

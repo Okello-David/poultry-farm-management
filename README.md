@@ -1,349 +1,175 @@
 # Poultry Farm Management System
 
-A comprehensive full-stack web application for managing poultry farm operations, tracking expenses, analytics, and generating insights.
+Record-keeping and analytics for a smallholder poultry farm: flocks, mortality, egg production,
+feed, costs and sales, with reports and recommendations grounded in what the birds should actually
+be doing at their age.
+
+Built for Ugandan smallholdings — money is whole shillings (UGX), and the seeded breeds and cost
+categories match what is common locally.
 
 ## Tech Stack
 
 - **Frontend**: React 17, React Router 5, Vite
-- **Backend**: Node.js, Express.js
-- **Database**: SQLite (sql.js)
+- **Backend**: Node.js 20+, Express 4
+- **Database**: SQLite via `better-sqlite3`, with forward-only migrations run at boot
+
+> Node 20 or newer is required — `better-sqlite3@12` will not install on Node 18.
 
 ## Quick Links
 
-- **[User Guide](docs/USER_GUIDE.md)** - How to use the application
-- **[API Documentation](docs/API.md)** - API endpoints reference
-- **[Developer Guide](docs/DEVELOPER.md)** - Code architecture and development
+- **[User Guide](docs/USER_GUIDE.md)** — how to use the application
+- **[API Documentation](docs/API.md)** — endpoints, payloads, error codes
+- **[Developer Guide](docs/DEVELOPER.md)** — architecture, schema, how to extend it
+- **[Changelog](CHANGELOG.md)** — what changed and why
+
+## Quick Start
+
+Docker Compose is the supported path; it needs nothing installed but Docker.
+
+```bash
+cp .env.example .env
+# Set a signing key. Without one, dev sessions drop on every restart:
+#   openssl rand -base64 48
+
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| App | http://localhost:3000 |
+| API | http://localhost:5000/api |
+| Health check | http://localhost:5000/api/health |
+
+Use **port 3000** in the browser. The Vite dev server proxies `/api` to the backend over the compose
+network, so the frontend and API are same-origin as far as the browser is concerned.
+
+Both services mount the source, so edits reload live. `make dev`, `make logs`, `make down` and
+`make clean` wrap the common compose commands.
+
+### Create the first account
+
+There is **no default login**. The first registration creates the account *and* its farm, makes that
+user the owner, and then registration closes (`REGISTRATION_MODE=first-user-only`).
+
+Register through the app's sign-up form, or directly:
+
+```bash
+curl -X POST http://localhost:5000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Admin","email":"you@example.com","password":"at-least-8-chars","farm_name":"My Farm"}'
+```
+
+To add more users afterwards, set `REGISTRATION_MODE=open` in `.env` and restart, or create accounts
+out of band. `docker compose down -v` wipes the database entirely and reopens first-user
+registration.
+
+### First run in the app
+
+Nothing can be recorded until a flock exists — the sidebar offers **"Create your first flock"**, and
+the new flock is selected automatically. See the [User Guide](docs/USER_GUIDE.md).
+
+### Without Docker
+
+```bash
+cd backend  && npm install && npm run dev    # http://localhost:5000
+cd frontend && npm install && npm run dev    # http://localhost:3000
+```
+
+Set `VITE_API_URL=http://localhost:5000` for the frontend — the compose default points at the
+`backend` service hostname, which only resolves inside Docker.
 
 ## Features
 
-### Core Modules
-- **Bird Management**: Track flock size, mortality, sick birds, additions
-- **Feed Management**: Record feed purchases by type, quantity, cost
-- **Treatment Records**: Track medical treatments and vaccinations
-- **Husks Input**: Record husk (bedding) purchases
-- **Other Expenses**: Track electricity, salary, maintenance, losses
-- **Egg Production**: Track collected, sold, broken eggs, and trays
-- **Bird Sales**: Record bird sales transactions
+### Recording
+- **Flocks** — start date, breed, starting count and acquisition cost per batch
+- **Bird movements** — additions, deaths, culls and losses as an append-only ledger
+- **Health checks** — sick counts and symptoms
+- **Eggs** — collected and broken, one record per flock per day
+- **Costs** — feed, treatment, bedding, labour, utilities, transport, equipment; per flock or
+  farm-wide, with capital purchases separated from running spend
+- **Sales** — eggs, birds, manure; part payment supported, so credit sales are not counted as cash
+- **Contacts** — suppliers and buyers, created automatically as you type names
 
-### Analytics & Insights
-- **Dashboard**: Real-time overview of farm statistics
-- **Financial Reports**: Revenue, expenses, profit/loss breakdown
-- **Production Reports**: Egg production charts and records
-- **Mortality Tracking**: Bird mortality analysis
-- **Efficiency Metrics**: Eggs per bird, feed efficiency ratios
+### Analysis
+- **Dashboard** — current flock size, mortality, laying rate, breakage and money, for one flock or all
+- **Reports** — overview, financial, costs, sales, production and bird records
+- **Breed standards** — performance compared against the breed's expected curve *at the flock's
+  current age*, not a flat target
+- **Recommendations & alerts** — prioritised, using the farm's own thresholds; alerts stay dismissed
+  once acknowledged
 
-### Smart Features
-- **Auto-calc Eggs/Tray**: Enter either eggs or trays (30 eggs = 1 tray)
-- **Recommendations**: AI-powered insights based on farm data
-- **Expense Warnings**: Alert when expenses are high relative to revenue
+Every derived figure — flock size, mortality, hen-day production, feed conversion, cost per egg — is
+computed from the records, never stored and never typed.
 
 ## Project Structure
 
 ```
 poultry-farm-management/
 ├── backend/
-│   ├── controllers/       # Business logic
-│   ├── middleware/        # Auth, error handling
-│   ├── models/           # Database setup
-│   ├── routes/           # API routes
-│   ├── services/         # Analytics, recommendations
-│   ├── utils/            # Validators
-│   └── server.js         # Entry point
+│   ├── migrations/        # numbered, forward-only schema changes
+│   ├── models/            # connection + migration runner
+│   ├── repositories/      # one per table; all SQL lives here
+│   ├── routes/            # the whole HTTP surface (index.js), CRUD factory
+│   ├── middleware/        # auth, farm scope + roles, error handling
+│   ├── domain/metrics.js  # every derived figure, as pure functions
+│   ├── services/          # analytics, financial, recommendations, alerts
+│   ├── utils/             # validators, query filters
+│   ├── tests/             # node:test suites
+│   └── server.js
 ├── frontend/
-│   ├── src/
-│   │   ├── pages/        # React components
-│   │   ├── services/     # API calls
-│   │   └── App.jsx      # Main app
-│   └── vite.config.js
-└── README.md
+│   └── src/
+│       ├── context/       # auth + selected flock
+│       ├── services/api.js
+│       ├── pages/         # Dashboard, InputForms, Reports, Recommendations, Login
+│       └── App.jsx
+├── docker-compose.yml     # development
+├── docker-compose.prod.yml
+└── docs/
 ```
-
-## Quick Start
-
-### Prerequisites
-- Node.js 14+
-- npm
-
-### Backend Setup
-
-```bash
-cd backend
-npm install
-npm start
-```
-
-Backend runs on http://localhost:5000
-
-### Frontend Setup
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Frontend runs on http://localhost:5173 (Vite default)
-
-### Default Login
-- Email: admin@poultry.com
-- Password: admin123
 
 ## Environment Variables
 
-### Backend (.env)
-```env
-PORT=5000
-DB_PATH=./poultry_farm.db
-JWT_SECRET=your-secret-key
+Copy `.env.example` to `.env`. The important ones:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `JWT_SECRET` | — | **Required in production** (min 32 chars). Unset in dev = a new random secret each boot |
+| `CORS_ORIGINS` | — | **Required in production**. Comma-separated origins |
+| `REGISTRATION_MODE` | `first-user-only` | `open` \| `first-user-only` \| `closed` |
+| `DB_PATH` | `/app/data/poultry_farm.db` | A named volume in compose, so rebuilds keep data |
+| `JWT_EXPIRES_IN` | `7d` | |
+| `JSON_BODY_LIMIT` | `100kb` | |
+
+The full list, including optional S3 backup settings, is in `.env.example` and
+[docs/DEVELOPER.md](docs/DEVELOPER.md).
+
+## Tests
+
+```bash
+cd backend && npm test              # node --test tests/
+docker compose exec backend npm test
 ```
 
-### Frontend (.env)
-```env
-VITE_API_URL=http://localhost:5000
-```
-
-## API Endpoints
-
-### Authentication
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| POST | /api/auth/register | Register new user |
-| POST | /api/auth/login | Login user |
-
-### Birds
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/birds | List all bird records |
-| GET | /api/birds/:id | Get bird record by ID |
-| POST | /api/birds | Create bird record |
-| PUT | /api/birds/:id | Update bird record |
-| DELETE | /api/birds/:id | Delete bird record |
-
-### Feed
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/feed | List all feed records |
-| POST | /api/feed | Add feed record |
-| GET | /api/feed/summary/totals | Get feed totals |
-
-### Treatments
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/treatments | List all treatments |
-| POST | /api/treatments | Add treatment record |
-| GET | /api/treatments/summary/totals | Get treatment totals |
-
-### Husks
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/husks | List all husk records |
-| POST | /api/husks | Add husk record |
-| GET | /api/husks/summary/totals | Get husk totals |
-
-### Other Expenses
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/expenses | List all expenses |
-| POST | /api/expenses | Add expense record |
-| GET | /api/expenses/summary/totals | Get expense totals |
-
-### Eggs
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/eggs | List egg production |
-| POST | /api/eggs | Add egg production |
-| GET | /api/eggs/summary/totals | Get egg totals |
-
-### Bird Sales
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/bird-sales | List bird sales |
-| POST | /api/bird-sales | Add bird sale |
-| GET | /api/bird-sales/summary/totals | Get sales totals |
-
-### Analytics & Financial
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/analytics | Get analytics data |
-| GET | /api/analytics/mortality | Get mortality data |
-| GET | /api/analytics/productivity | Get productivity data |
-| GET | /api/financial | Get financial summary |
-| GET | /api/financial/revenue | Get revenue breakdown |
-| GET | /api/financial/expenses | Get expense breakdown |
-| GET | /api/financial/profit-loss | Get profit/loss |
-
-### Insights
-| Method | Endpoint | Description |
-|--------|-----------|-------------|
-| GET | /api/recommendations | Get AI recommendations |
-| GET | /api/alerts | Get active alerts |
-
-## Database Schema
-
-### Users
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| name | TEXT | User name |
-| email | TEXT | Unique email |
-| password | TEXT | Hashed password |
-| created_at | TEXT | Timestamp |
-
-### Birds
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| record_date | TEXT | Date of record |
-| total_birds | INTEGER | Current flock size |
-| birds_added | INTEGER | New birds added |
-| birds_dead | INTEGER | Mortality count |
-| birds_sick | INTEGER | Sick birds count |
-| notes | TEXT | Additional notes |
-
-### Feed
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| feed_type | TEXT | Feed category |
-| quantity_kg | REAL | Weight in kg |
-| cost | REAL | Purchase cost |
-| feed_date | TEXT | Purchase date |
-| supplier | TEXT | Supplier name |
-
-### Treatments
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| name | TEXT | Treatment name |
-| cost | REAL | Treatment cost |
-| treatment_date | TEXT | Date administered |
-| notes | TEXT | Additional notes |
-
-### Husks
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| quantity | REAL | Quantity in kg |
-| cost | REAL | Purchase cost |
-| husks_date | TEXT | Purchase date |
-| notes | TEXT | Additional notes |
-
-### Expenses
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| expense_type | TEXT | electricity/salary/loss/maintenance/transport/other |
-| description | TEXT | Expense description |
-| amount | REAL | Expense amount |
-| expense_date | TEXT | Date of expense |
-
-### Egg Production
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| eggs_collected | INTEGER | Total eggs collected |
-| eggs_sold | INTEGER | Eggs sold |
-| broken_eggs | INTEGER | Broken/damaged eggs |
-| trays_count | REAL | Number of trays |
-| price_per_egg | REAL | Price per egg |
-| total_revenue | REAL | Total revenue from sales |
-| production_date | TEXT | Production date |
-| notes | TEXT | Additional notes |
-
-### Bird Sales
-| Column | Type | Description |
-|--------|------|-------------|
-| id | INTEGER | Primary key |
-| number_sold | INTEGER | Birds sold |
-| price_per_bird | REAL | Price per bird |
-| total_revenue | REAL | Total revenue |
-| sale_date | TEXT | Sale date |
-| buyer_name | TEXT | Buyer name |
-
-## Calculations & Logic
-
-### Total Expenses
-```
-totalExpenses = feed + treatments + husks + otherExpenses
-```
-
-### Usable Eggs
-```
-usableEggs = eggsCollected - brokenEggs
-```
-
-### Profit/Loss
-```
-profit = revenue - expenses
-profitMargin = (profit / revenue) * 100
-```
-
-### Productivity Rate
-```
-productivityRate = (usableEggs / totalBirds) * 100
-```
-
-### Eggs Per Bird
-```
-eggsPerBird = usableEggs / totalBirds
-```
-
-## Expense Types
-
-| Type | Description |
-|------|-------------|
-| electricity | Electric bills |
-| salary | Staff wages |
-| loss | Financial losses |
-| maintenance | Repairs & upkeep |
-| transport | Transportation costs |
-| other | Miscellaneous |
-
-## Feed Types
-
-| Type | Description |
-|------|-------------|
-| Starter Feed | For young chicks |
-| Grower Feed | For growing birds |
-| Layer Feed | For laying hens |
-| BroilerFeed | For meat birds |
-| Mixed Grain | Custom mix |
-
-## Recommendations Logic
-
-The system generates recommendations based on:
-
-1. **High Broken Eggs** (>5%): Suggest handling/storage improvements
-2. **High Mortality** (>5%): Alert about health concerns
-3. **Low Production** (<0.8 eggs/bird): Recommend feed/health review
-4. **High Expense Ratio**: Warn about profitability
-5. **Good Performance**: Confirm best practices
+184 tests covering schema constraints, migrations, farm isolation, the metric calculations and the
+HTTP layer.
 
 ## Deployment
 
-### Development
-```bash
-# Terminal 1
-cd backend && npm start
+`docker-compose.prod.yml` builds on the same images with production settings, and **refuses to start
+without `JWT_SECRET` and `CORS_ORIGINS`** — that is what stops a deployment silently running on a
+guessable signing key or an open CORS policy.
 
-# Terminal 2
-cd frontend && npm run dev
+```bash
+export JWT_SECRET="$(openssl rand -base64 48)"
+export CORS_ORIGINS="https://farm.example.com"
+make prod
 ```
 
-### Production
-```bash
-cd backend
-npm run build
-npm start
-```
+Back the database up with `npm run backup` (`backend/scripts/backup.js`, optionally to S3) rather
+than copying the file while the server is running.
 
-For EC2 deployment, see `EC2-DEPLOY.md`
-
-## Live Deployment
-
-**Production URL:** http://44.200.27.94
-
-See `DEPLOYMENT_LOG.md` for deployment history and details.
+There is no live hosted deployment of this project. `EC2-DEPLOY.md` and `DEPLOYMENT_LOG.md` describe
+an AWS deployment that has been decommissioned; they are kept as history only.
 
 ## License
 

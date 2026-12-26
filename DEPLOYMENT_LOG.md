@@ -1,5 +1,10 @@
 # Deployment Log
 
+> **Historical record.** The EC2 deployment described here is decommissioned — the host is not live
+> and the credentials referenced are not valid. It also predates the `db-restructure` branch, so the
+> files and routes listed below no longer exist. Kept for history; see `README.md` for how the
+> application is run now.
+
 ## Production Deployment - 2026-04-17
 
 ### Server Details

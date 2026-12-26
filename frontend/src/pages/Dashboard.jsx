@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { analyticsService, financialService, eggService } from '../services/api';
 import { useBatch } from '../context/BatchContext';
 import { formatCurrency, formatDate } from '../utils/format';
@@ -10,7 +11,7 @@ const byItem = (rows, itemType) => (rows || []).find(row => row.item_type === it
 const byCategory = (rows, name) => (rows || []).find(row => row.name === name) || {};
 
 function Dashboard() {
-  const { selectedBatchId, getSelectedBatch, scope, settings } = useBatch();
+  const { selectedBatchId, getSelectedBatch, scope, settings, batches } = useBatch();
   const [analytics, setAnalytics] = useState(null);
   const [financial, setFinancial] = useState(null);
   const [recentEggs, setRecentEggs] = useState([]);
@@ -90,19 +91,30 @@ function Dashboard() {
 
   return (
     <div>
-      <div className={`batch-indicator ${selectedBatch ? '' : 'batch-indicator-warning'}`}>
-        <span className="batch-indicator-label">
-          {selectedBatch ? 'Currently viewing:' : 'Viewing:'}
-        </span>
-        <span className="batch-indicator-badge">
-          {selectedBatch ? selectedBatch.name : 'All Flocks'}
-        </span>
-        {selectedBatch && analytics?.batch?.age_weeks != null && (
+      {/* "Viewing: All Flocks" over a grid of zeros is the wrong thing to tell
+          a farm that has no flocks at all. */}
+      {batches.length === 0 ? (
+        <div className="batch-indicator batch-indicator-warning">
+          <span className="batch-indicator-label">No flocks yet</span>
+          <Link to="/input?tab=batch" className="batch-indicator-badge">
+            Create your first flock
+          </Link>
+        </div>
+      ) : (
+        <div className={`batch-indicator ${selectedBatch ? '' : 'batch-indicator-warning'}`}>
           <span className="batch-indicator-label">
-            {analytics.batch.age_weeks} weeks old
+            {selectedBatch ? 'Currently viewing:' : 'Viewing:'}
           </span>
-        )}
-      </div>
+          <span className="batch-indicator-badge">
+            {selectedBatch ? selectedBatch.name : 'All Flocks'}
+          </span>
+          {selectedBatch && analytics?.batch?.age_weeks != null && (
+            <span className="batch-indicator-label">
+              {analytics.batch.age_weeks} weeks old
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="page-header">
         <h1>Dashboard</h1>

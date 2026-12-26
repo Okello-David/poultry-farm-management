@@ -51,16 +51,25 @@ export function BatchProvider({ children }) {
       setBatches(data);
 
       const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const storedId = Number(stored);
-        if (data.some(batch => batch.id === storedId)) {
-          setSelectedBatchId(storedId);
-        } else {
-          // The flock was deleted, or belongs to another account.
-          localStorage.removeItem(STORAGE_KEY);
-          setSelectedBatchId(null);
-          setBatchMissing(true);
-        }
+
+      if (!stored) {
+        // Nothing chosen yet. A farm with one open flock has nothing to choose
+        // between, and leaving the selection empty is what left a new account
+        // looking at "no flock selected" immediately after creating its first
+        // one — every form still refusing to record anything.
+        const open = data.filter(batch => batch.status !== 'closed');
+        if (open.length === 1) selectBatch(open[0].id);
+        return;
+      }
+
+      const storedId = Number(stored);
+      if (data.some(batch => batch.id === storedId)) {
+        setSelectedBatchId(storedId);
+      } else {
+        // The flock was deleted, or belongs to another account.
+        localStorage.removeItem(STORAGE_KEY);
+        setSelectedBatchId(null);
+        setBatchMissing(true);
       }
     } catch (error) {
       console.error('Error loading flocks:', error);

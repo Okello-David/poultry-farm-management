@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   birdEventService, healthService, eggService, saleService, costService,
   batchService, breedService, costCategoryService, contactService, analyticsService
@@ -15,10 +16,29 @@ const today = () => new Date().toISOString().split('T')[0];
 const shillings = (value) => Math.round(Number(value) || 0);
 const count = (value) => parseInt(value, 10) || 0;
 
+// Module scope so the tab list is the one source of valid tab ids, for the
+// buttons and for the ?tab= link that the empty-state prompts point at.
+const FORMS = [
+  { id: 'birds', label: 'Birds', icon: '🐔' },
+  { id: 'feed', label: 'Feed', icon: '🌾' },
+  { id: 'treatment', label: 'Treatment', icon: '💉' },
+  { id: 'husks', label: 'Husks', icon: '🌬️' },
+  { id: 'expense', label: 'Other Expense', icon: '📋' },
+  { id: 'eggs', label: 'Eggs', icon: '🥚' },
+  { id: 'sales', label: 'Sales', icon: '💰' },
+  { id: 'batch', label: 'Flocks', icon: '📦' }
+];
+
+const tabFromSearch = (search) => {
+  const requested = new URLSearchParams(search).get('tab');
+  return FORMS.some(form => form.id === requested) ? requested : null;
+};
+
 function InputForms() {
   const { selectedBatchId, getSelectedBatch, refreshBatches, settings } = useBatch();
   const { token } = useAuth();
-  const [activeForm, setActiveForm] = useState('birds');
+  const location = useLocation();
+  const [activeForm, setActiveForm] = useState(() => tabFromSearch(location.search) || 'birds');
   const [message, setMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -35,9 +55,18 @@ function InputForms() {
     setTimeout(() => setMessage(null), 6000);
   };
 
+  // Two different problems wearing one message. "Select a flock from the
+  // dropdown above" is useless advice when no flock exists — there is no
+  // dropdown then — and the selector is in the sidebar, which on a phone is
+  // off-screen entirely, never "above".
   const requireBatch = () => {
     if (!selectedBatchId) {
-      showMessage('Please select a flock first from the dropdown above', 'error');
+      showMessage(
+        batches.length === 0
+          ? 'Create a flock first — open the Flocks tab.'
+          : 'Pick a flock in the sidebar first',
+        'error'
+      );
       return false;
     }
     return true;
@@ -63,6 +92,14 @@ function InputForms() {
   useEffect(() => {
     if (token) loadReference();
   }, [token]);
+
+  // The state initialiser only runs on mount, so it misses the case that
+  // matters most: someone already on this page clicking "Create your first
+  // flock" in the sidebar.
+  useEffect(() => {
+    const requested = tabFromSearch(location.search);
+    if (requested) setActiveForm(requested);
+  }, [location.search]);
 
   // The Birds tab used to ask the farmer to type the current flock size, which
   // is what made every mortality figure wrong. It is derived now, so the form
@@ -498,17 +535,6 @@ function InputForms() {
     }
   });
 
-  const forms = [
-    { id: 'birds', label: 'Birds', icon: '🐔' },
-    { id: 'feed', label: 'Feed', icon: '🌾' },
-    { id: 'treatment', label: 'Treatment', icon: '💉' },
-    { id: 'husks', label: 'Husks', icon: '🌬️' },
-    { id: 'expense', label: 'Other Expense', icon: '📋' },
-    { id: 'eggs', label: 'Eggs', icon: '🥚' },
-    { id: 'sales', label: 'Sales', icon: '💰' },
-    { id: 'batch', label: 'Flocks', icon: '📦' }
-  ];
-
   const selectedBatchInfo = getSelectedBatch();
   const contactList = (
     <datalist id="contact-names">
@@ -519,19 +545,34 @@ function InputForms() {
   return (
     <div>
       {contactList}
-      {selectedBatchInfo ? (
-        <div className="batch-indicator">
-          <span className="batch-indicator-label">Recording to:</span>
-          <span className="batch-indicator-badge">{selectedBatchInfo.name}</span>
-          {flockSize !== null && (
-            <span className="batch-indicator-label">{flockSize} birds</span>
-          )}
-        </div>
-      ) : (
-        <div className="batch-indicator batch-indicator-warning">
-          <span className="batch-indicator-label">No flock selected</span>
-          <span className="batch-indicator-badge">Select a flock above</span>
-        </div>
+      {/* Not on the Flocks tab: demanding a flock selection on the very screen
+          that creates flocks is what made this a dead end. */}
+      {activeForm !== 'batch' && (
+        selectedBatchInfo ? (
+          <div className="batch-indicator">
+            <span className="batch-indicator-label">Recording to:</span>
+            <span className="batch-indicator-badge">{selectedBatchInfo.name}</span>
+            {flockSize !== null && (
+              <span className="batch-indicator-label">{flockSize} birds</span>
+            )}
+          </div>
+        ) : batches.length === 0 ? (
+          <div className="batch-indicator batch-indicator-warning">
+            <span className="batch-indicator-label">No flocks yet</span>
+            <button
+              type="button"
+              className="batch-indicator-badge batch-indicator-action"
+              onClick={() => setActiveForm('batch')}
+            >
+              Create your first flock
+            </button>
+          </div>
+        ) : (
+          <div className="batch-indicator batch-indicator-warning">
+            <span className="batch-indicator-label">No flock selected</span>
+            <span className="batch-indicator-badge">Pick one in the sidebar</span>
+          </div>
+        )
       )}
 
       <div className="page-header">
@@ -542,7 +583,7 @@ function InputForms() {
       {message && <div className={`message ${message.type}`}>{message.text}</div>}
 
       <div className="form-tabs">
-        {forms.map(f => (
+        {FORMS.map(f => (
           <button
             key={f.id}
             className={activeForm === f.id ? 'active' : ''}
